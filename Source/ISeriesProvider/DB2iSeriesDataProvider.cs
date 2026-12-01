@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -242,6 +242,8 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				return options;
 			}
 		}
+
+		protected override IDmlService CreateDmlService() => new DB2iSeriesDmlService();
 
 		public override ISqlBuilder CreateSqlBuilder(MappingSchema mappingSchema, DataOptions dataOptions)
 		{

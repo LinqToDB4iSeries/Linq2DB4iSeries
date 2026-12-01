@@ -269,39 +269,6 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				? "FETCH FIRST {0} ROWS ONLY" : null;
 		}
 
-		//Same as DB2 provider - except no identityField internal state is held
-		//TODO: Check if idenityField is needed as in DB2 provider
-		public override int CommandCount(SqlStatement statement)
-		{
-			if (statement is SqlTruncateTableStatement trun)
-				return !DB2iSeriesSqlProviderFlags.SupportsTruncateTable && trun.ResetIdentity ?
-					1 + trun.Table!.IdentityFields.Count : 1;
-
-			return statement is SqlInsertStatement insertStatement && insertStatement.Insert.WithIdentity ? 2 : 1;
-		}
-
-		//Same as DB2 provider except it handles Truncate Support
-		protected override void BuildCommand(SqlStatement statement, int commandNumber)
-		{
-			if (statement is SqlTruncateTableStatement trun)
-			{
-				if (!DB2iSeriesSqlProviderFlags.SupportsTruncateTable)
-				{
-					var field = trun.Table!.IdentityFields[commandNumber - 1];
-
-					StringBuilder.Append("ALTER TABLE ");
-					BuildObjectName(StringBuilder, trun.Table.TableName, ConvertType.NameToQueryTable, true, trun.Table.TableOptions);
-					StringBuilder.Append(" ALTER ");
-					Convert(StringBuilder, field.PhysicalName, ConvertType.NameToQueryField);
-					StringBuilder.AppendLine(" RESTART WITH 1");
-				}
-			}
-			else
-			{
-				StringBuilder.AppendLine(FormattableString.Invariant($"SELECT {Constants.SQL.LastInsertedIdentityGetter} FROM {Constants.SQL.DummyTableName()}"));
-			}
-		}
-
 		//Same as DB2 provider except it handles Truncate Support
 		protected override void BuildTruncateTableStatement(SqlTruncateTableStatement truncateTable)
 		{
@@ -419,7 +386,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			//however there are many obscure cases in DB2i where this doesn't work, so we are casting in all cases
 
 			//Check if value can be accessed to get the cast from it
-			var paramValue = parameter.GetParameterValue(OptimizationContext.EvaluationContext.ParameterValues);
+			var paramValue = parameter.GetParameterValue(RenderContext.EvaluationContext.ParameterValues);
 			var dbDataType = paramValue.DbDataType;
 				
 			var typeToCast = MappingSchema.GetDbTypeForCast(dbDataType, paramValue.ProviderValue, DB2iSeriesSqlProviderFlags);

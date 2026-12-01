@@ -17,7 +17,6 @@ namespace Tests.DataProvider
 	using System.Threading.Tasks;
 
 	[TestFixture]
-	[Order(10000)]
 	public partial class DB2iSeriesTests : TestBase
 	{
 		[Table("KeepIdentityTest")]
@@ -217,7 +216,7 @@ namespace Tests.DataProvider
 			// RowByRow right now uses DataConnection.Insert which doesn't support identity insert
 			if (copyType == BulkCopyType.RowByRow && keepIdentity == true)
 			{
-				var ex = Assert.CatchAsync(async () => await perform());
+				var ex = await Assert.CatchAsync(async () => await perform());
 				Assert.That(ex, Is.InstanceOf<LinqToDBException>());
 				Assert.That(ex!.Message, Is.EqualTo("BulkCopyOptions.KeepIdentity = true is not supported by BulkCopyType.RowByRow mode"));
 				return false;
@@ -225,7 +224,7 @@ namespace Tests.DataProvider
 
 			if (keepIdentity == true)
 			{
-				var ex = Assert.CatchAsync(async () => await perform());
+				var ex = await Assert.CatchAsync(async () => await perform());
 				//Assert.IsInstanceOf<LinqToDBException>(ex);
 				Assert.That(ex!.Message.Contains("GENERATED ALWAYS"), Is.True);
 				return false;
