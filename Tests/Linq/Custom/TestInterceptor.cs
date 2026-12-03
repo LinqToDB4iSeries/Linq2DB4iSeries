@@ -228,6 +228,8 @@ namespace Tests.Custom
 					(Linq.WindowFunctionsTests _) => _.PercentileDiscWithBooleanOrderBy,
 					(Linq.WindowFunctionsTests _) => _.SumDistinct,
 					(Linq.WindowFunctionsTests _) => _.ValueFunctionWithFrameExclude,
+					// The upstream Identity inventory omits the IBM i provider's scoped defaults.
+					(Identity.IdentityCustomizationTests _) => _.ScopedDefaultsMatchDocumentedInventory,
 #if NETFRAMEWORK
 					// .NET Framework decimal hashing differs for equal values with different scales.
 					// AccessClient returns scale-25 results, causing these hash-based assertions to fail.
