@@ -1,0 +1,23 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+	
+	<!-- Keep SQLite's Windows binaries in the runtime directories that its .NET Framework loader probes. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net462' and '$(OS)' == 'Windows_NT'">
+		<PackageReference Update="SQLitePCLRaw.lib.e_sqlite3" ExcludeAssets="native" />
+		<Content Include="$(PkgSQLitePCLRaw_lib_e_sqlite3)\runtimes\**\e_sqlite3.dll" Condition="'$(PkgSQLitePCLRaw_lib_e_sqlite3)' != ''">
+			<Link>runtimes\%(RecursiveDir)%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+		</Content>
+	</ItemGroup>
+
+	<!-- A flat DLL from an earlier build takes precedence over the runtime directories. -->
+	<Target Name="RemoveFlatSQLiteFromBuildOutput" BeforeTargets="CopyFilesToOutputDirectory"
+			Condition="'$(TargetFramework)' == 'net462' and '$(OS)' == 'Windows_NT'">
+		<Delete Files="$(TargetDir)e_sqlite3.dll" />
+	</Target>
+
+	<Target Name="RemoveFlatSQLiteFromPublishOutput" BeforeTargets="CopyFilesToPublishDirectory"
+			Condition="'$(TargetFramework)' == 'net462' and '$(OS)' == 'Windows_NT'">
+		<Delete Files="$(PublishDir)e_sqlite3.dll" />
+	</Target>
+</Project>

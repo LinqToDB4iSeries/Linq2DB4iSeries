@@ -24,6 +24,7 @@
     <File Path="Tests/linq2db.BasicTestProjects.props" />
     <File Path="Tests/linq2db.Providers.props" />
     <File Path="Tests/linq2db.TestProjects.props" />
+    <File Path="Tests/SQLite.Runtime.props" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="Source/ISeriesProvider/LinqToDB.DataProvider.DB2iSeries.csproj" />
