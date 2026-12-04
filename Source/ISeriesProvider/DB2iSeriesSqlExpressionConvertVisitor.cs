@@ -1,4 +1,4 @@
-﻿using LinqToDB.Internal.DataProvider.Translation;
+using LinqToDB.Internal.DataProvider.Translation;
 using LinqToDB.Internal.Extensions;
 using LinqToDB.Internal.SqlProvider;
 using LinqToDB.Internal.SqlQuery;
@@ -72,17 +72,27 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			var longType = Factory.GetDbDataType(typeof(long));
 			var intType = Factory.GetDbDataType(typeof(int));
 
+			// These function calls are introduced during lowering, after the
+			// parameter cast visitor has already visited the interval expression.
+			var start = TypeQueryParameter(element.Start);
+			var end   = TypeQueryParameter(element.End);
+
 			ISqlExpression FieldDifference(string function)
 			{
 				return Factory.Sub(longType,
-					Factory.Cast(Factory.Function(intType, function, element.End), longType, true),
-					Factory.Cast(Factory.Function(intType, function, element.Start), longType, true));
+					Factory.Cast(Factory.Function(intType, function, end), longType, true),
+					Factory.Cast(Factory.Function(intType, function, start), longType, true));
 			}
 
 			return Factory.Add(longType, Factory.Multiply(longType, FieldDifference("Days"), TimeSpan.TicksPerDay),
 				Factory.Add(longType, Factory.Multiply(longType, FieldDifference("Midnight_Seconds"), TimeSpan.TicksPerSecond),
 					Factory.Multiply(longType, FieldDifference("Microsecond"), TimeSpan.TicksPerMillisecond / 1000)));
 		}
+
+		private static ISqlExpression TypeQueryParameter(ISqlExpression expression)
+			=> expression is SqlParameter { IsQueryParameter: true } parameter
+				? QueryHelper.EnsureParameterCast(parameter)
+				: expression;
 
 		/// <summary>
 		/// Whether <c>MOD</c> can take the operand as it is.
@@ -105,7 +115,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 		public override ISqlExpression ConvertSqlUnaryExpression(SqlUnaryExpression element)
 		{
 			if (element.Operation is SqlUnaryOperation.BitwiseNegation)
-				return new SqlFunction(element.Type, "BITNOT", element.Expr);
+				return new SqlFunction(element.Type, "BITNOT", TypeQueryParameter(element.Expr));
 
 			return base.ConvertSqlUnaryExpression(element);
 		}

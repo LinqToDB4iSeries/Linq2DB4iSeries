@@ -1,4 +1,5 @@
-﻿using System;
+﻿using LinqToDB.Internal.Common;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -245,25 +246,22 @@ namespace LinqToDB.DataProvider.DB2iSeries
 						dbDataType = dbDataType.WithLength(str.Length);
 						break;
 					case decimal d:
-
-						if (dbDataType.Precision == null)
+						var (precision, scale) = DecimalHelper.GetFacets(d);
+						
+						if (precision == 0)
 						{
-							var precision = PrecisionHelper.GetPrecision(d);
-							var scale = PrecisionHelper.GetScale(d);
-							if (precision == 0)
-							{
-								precision = 1;
-								scale = 0;
-							}
-							else if (scale > precision) 
-								scale = precision;
-
-							if (precision > 0)
-							{
-								dbDataType = dbDataType.WithPrecision(precision);
-								dbDataType = dbDataType.WithScale(scale);
-							}
+							precision = 1;
+							scale = 0;
 						}
+						else if (scale > precision) 
+							scale = precision;
+
+						if (precision > 0)
+						{
+							dbDataType = dbDataType.WithPrecision(precision);
+							dbDataType = dbDataType.WithScale(scale);
+						}
+						
 						break;
 				}
 			}

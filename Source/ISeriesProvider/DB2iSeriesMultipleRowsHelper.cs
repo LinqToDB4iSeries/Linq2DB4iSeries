@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 using LinqToDB.Data;
 using LinqToDB.Internal.DataProvider;
@@ -34,12 +34,13 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				{
 					StringBuilder.Append(FormattableString.Invariant($"CAST(NULL AS {casttype})"));
 				}
-				else if (!MappingSchema.ValueToSqlConverter.TryConvert(StringBuilder, DataConnection.MappingSchema, columnType, this.Options, value))
+				else if (ConvertToParameter(Options, columnType, value) ||
+					!MappingSchema.ValueToSqlConverter.TryConvert(StringBuilder, DataConnection.MappingSchema, columnType, Options, value))
 				{
 					if (value is DataParameter parameter)
 						value = parameter.Value;
 					
-					var dataParameter = new DataParameter("p" + ParameterIndex, value, column.DataType);
+					var dataParameter = new DataParameter("p" + ++ParameterIndex, value, column.DataType);
 
 					Parameters.Add(dataParameter);
 

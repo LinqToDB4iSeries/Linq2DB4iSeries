@@ -1,4 +1,4 @@
-﻿using LinqToDB.Data;
+using LinqToDB.Data;
 using LinqToDB.Internal.SqlProvider;
 using LinqToDB.Internal.SqlQuery;
 using LinqToDB.Internal.SqlQuery.Visitors;
@@ -380,29 +380,33 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			base.BuildUpdateQuery(statement, selectQuery, updateClause);
 		}
 
-		protected override void BuildParameter(SqlParameter parameter)
+		protected override DbDataType? GetParameterCastType(SqlParameter parameter)
 		{
-			//Note: DB2 uses a parameter wrap visitor to set NeedsCast instead of casting in all cases,
-			//however there are many obscure cases in DB2i where this doesn't work, so we are casting in all cases
+			var value = parameter.GetParameterValue(RenderContext.EvaluationContext.ParameterValues);
+			var type = MappingSchema.GetDbTypeForCast(value.DbDataType, value.ProviderValue, DB2iSeriesSqlProviderFlags);
+			return type.DataType == DataType.Undefined ? null : type;
+		}
 
-			//Check if value can be accessed to get the cast from it
-			var paramValue = parameter.GetParameterValue(RenderContext.EvaluationContext.ParameterValues);
-			var dbDataType = paramValue.DbDataType;
-				
-			var typeToCast = MappingSchema.GetDbTypeForCast(dbDataType, paramValue.ProviderValue, DB2iSeriesSqlProviderFlags);
+		protected override void BuildSqlCastExpression(SqlCastExpression castExpression)
+		{
+			if (Provider.ProviderType.IsOdbc())
+			{
+				var parameter = castExpression.Expression is SqlParameterCastExpression parameterCast
+					? parameterCast.Parameter
+					: castExpression.Expression as SqlParameter;
 
-			if (typeToCast.DataType != DataType.Undefined)
-			{
-				StringBuilder.Append("CAST(");
-				base.BuildParameter(parameter);
-				StringBuilder.Append(" AS ");
-				BuildDataType(typeToCast, false, parameter.CanBeNullable(NullabilityContext));
-				StringBuilder.Append(')');
+				// A cast directly around a marker declares its input type. For a type change,
+				// declare the source type first so Db2 can apply the conversion to the bound value.
+				if (parameter is { IsQueryParameter: true }
+					&& GetParameterCastType(parameter) is { } sourceType
+					&& sourceType.DataType != castExpression.ToType.DataType)
+				{
+					BuildTypedExpression(castExpression.ToType, new SqlParameterCastExpression(parameter));
+					return;
+				}
 			}
-			else
-			{
-				base.BuildParameter(parameter);
-			}
+
+			base.BuildSqlCastExpression(castExpression);
 		}
 
 		public override void BuildSqlValue(SqlValue value)
