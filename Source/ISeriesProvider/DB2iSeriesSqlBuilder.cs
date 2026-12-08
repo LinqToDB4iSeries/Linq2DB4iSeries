@@ -290,25 +290,16 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				base.BuildTruncateTableStatement(truncateTable);
 		}
 
-		//Same as DB2 provider - adds alias handling
+
+
+		#endregion
+
+		#region iDB2 specific
+
+		
 		protected override void BuildSelectClause(SelectQuery selectQuery)
 		{
-			if (selectQuery.HasSetOperators)
-			{
-				var aliases = selectQuery.Select.Columns.Select(c => c.Alias).ToArray();
-
-				selectQuery.SetOperators.ForEach((u) =>
-				{
-					int colNo = 0;
-					u.SelectQuery.Select.Columns
-					.ForEach(c =>
-					{
-						c.Alias = aliases[colNo];
-						colNo++;
-					});
-				});
-			}
-
+			// Handles a select without a FROM clause by adding the dummy table SYSIBM.SYSDUMMY1. This is required for iDB2.
 			if (selectQuery.From.Tables.Count == 0)
 			{
 				AppendIndent().AppendLine("SELECT");
@@ -317,6 +308,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			}
 			else
 			{
+				//Handle OleDb provider, which fails when spaces and new lines are missing in certain places. 
 				if (Provider.ProviderType.IsOleDb())
 				{
 					AppendIndent();
@@ -335,10 +327,6 @@ namespace LinqToDB.DataProvider.DB2iSeries
 					base.BuildSelectClause(selectQuery);
 			}
 		}
-
-		#endregion
-
-		#region iDB2 specific
 
 		//OleDb provider needs spaces in specific places
 		protected override string Comma => Provider.ProviderType.IsOleDb() ? ", " : base.Comma;
@@ -513,7 +501,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 						query.SetOperators[i] = new SqlSetOperator(reduceSelector(query.SetOperators[i].SelectQuery), query.SetOperators[i].Operation);
 					}
 
-					// SqlQuery as Table source failes, falling back to raw SQL
+					// SqlQuery as Table source fails, falling back to raw SQL
 					//var subQuery = query;
 					//query = prepareQuery(new SelectQuery());
 					//query.From.Table(subQuery);

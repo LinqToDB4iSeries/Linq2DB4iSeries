@@ -231,12 +231,11 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			// Convert window function predicates to CASE WHEN
 			if (element.IsWindowFunction)
 			{
-				var i = 0;
-				foreach (var p in element.Parameters)
+				for(var i = 0; i < element.Parameters.Length; i++)
 				{
-					if (p is SqlSearchCondition searchCondition)
+					if (element.Parameters[i] is SqlSearchCondition searchCondition)
 					{
-						element.Parameters[i++] = WrapBooleanExpression(searchCondition, true, true);
+						element.Parameters[i] = WrapBooleanExpression(searchCondition, true, true);
 					}
 				}
 			}
