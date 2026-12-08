@@ -468,6 +468,12 @@ namespace LinqToDB.DataProvider.DB2iSeries
 
 		protected override void BuildPredicate(ISqlPredicate predicate)
 		{
+			if (predicate is SqlPredicate.Between between
+				&& TryGetIntegerMarker(between.Expr1, out _)
+				&& TryGetIntegerMarker(between.Expr2, out var lower)
+				&& TryGetIntegerMarker(between.Expr3, out var upper))
+				predicate = new SqlPredicate.Between(between.Expr1, between.IsNot, lower, upper);
+
 			// Transform Exists predicate outside the scope of WHERE clauses
 			// It would be more efficient to perform in ConvertVisitor if there is a way to scope to WHERE only
 			if (predicate is SqlPredicate.Exists existsPredicate
@@ -540,6 +546,34 @@ namespace LinqToDB.DataProvider.DB2iSeries
 
 				return query;
 			}
+		}
+
+		protected override void BuildInListPredicate(SqlPredicate.InList predicate)
+		{
+			predicate = OptimizeInListPredicateParameters(predicate);
+
+			base.BuildInListPredicate(predicate);
+		}
+
+		protected override void BuildExprExprPredicate(SqlPredicate.ExprExpr predicate)
+		{
+			predicate = OptimizeExprExprPredicateParameters(predicate);
+
+			base.BuildExprExprPredicate(predicate);
+		}
+
+		protected override void BuildBinaryExpression(SqlBinaryExpression expr)
+		{
+			expr = OptimizeBinaryExpressionParameters(expr);
+
+			base.BuildBinaryExpression(expr);
+		}
+
+		protected override void BuildFunction(SqlFunction function)
+		{
+			function = OptimizeFunctionParameters(function);
+
+			base.BuildFunction(function);
 		}
 
 		protected override void BuildUpdateSet(SelectQuery? selectQuery, SqlUpdateClause updateClause)

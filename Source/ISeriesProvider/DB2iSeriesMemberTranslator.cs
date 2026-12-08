@@ -9,6 +9,27 @@ namespace LinqToDB.DataProvider.DB2iSeries
 {
 	internal class DB2iSeriesMemberTranslator : DB2MemberTranslator
 	{
+		protected override IMemberTranslator CreateSqlFunctionsMemberTranslator()
+			=> new DB2iSeriesSqlFunctionsMemberTranslator();
+
+		private sealed class DB2iSeriesSqlFunctionsMemberTranslator : SqlFunctionsMemberTranslatorBase
+		{
+			protected override ISqlExpression? TranslateNullifMethod(ITranslationContext translationContext,
+				MethodCallExpression methodCall, ISqlExpression valueExpr, ISqlExpression compareToExpr, TranslationFlags translationFlags)
+			{
+				var factory = translationContext.ExpressionFactory;
+				var valueType = factory.GetDbDataType(valueExpr);
+				if (DB2iSeriesDbTypes.IsPlainInteger(valueType, allowNullable: true)
+					&& DB2iSeriesDbTypes.IsPlainInteger(factory.GetDbDataType(compareToExpr), allowNullable: true))
+				{
+					// The generic CASE translation can fold a null first argument into a bare NULL select item.
+					return new SqlFunction(valueType, "NULLIF", ParametersNullabilityType.Nullable, valueExpr, compareToExpr);
+				}
+
+				return base.TranslateNullifMethod(translationContext, methodCall, valueExpr, compareToExpr, translationFlags);
+			}
+		}
+
 		protected override IMemberTranslator CreateDateMemberTranslator()
 		{
 			return new Db2iDateFunctionsTranslator();

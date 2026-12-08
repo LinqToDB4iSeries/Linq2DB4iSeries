@@ -158,6 +158,10 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			{ DataType.Guid, DbTypeInfos[Constants.DbTypes.Char16ForBitData] },
 		};
 
+		internal static bool IsPlainInteger(DbDataType type, bool allowNullable = false)
+			=> (type.SystemType == typeof(int) || allowNullable && type.SystemType == typeof(int?))
+				&& type.DataType == DataType.Int32 && string.IsNullOrEmpty(type.DbType);
+
 		public static DbDataType SanitizeDbDataType(DbDataType dbDataType, bool mapGuidAsString, bool supportsNCharTypes)
 		{
 			if (string.IsNullOrEmpty(dbDataType.DbType))
