@@ -94,6 +94,11 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				action(item);
 		}
 
+		public static bool In<T>(this T item, IEqualityComparer<T> comparer, params T[] items)
+		{
+			return items.Contains(item, comparer);
+		}
+
 		public static BulkCopyType GetEffectiveType(this BulkCopyType bulkCopyType)
 			=> bulkCopyType == BulkCopyType.Default ? DB2iSeriesOptions.Default.BulkCopyType : bulkCopyType;
 

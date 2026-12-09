@@ -1,7 +1,6 @@
 using LinqToDB.Data;
 using LinqToDB.Internal.SqlProvider;
 using LinqToDB.Internal.SqlQuery;
-using LinqToDB.Internal.SqlQuery.Visitors;
 using LinqToDB.Mapping;
 using LinqToDB.SqlQuery;
 using System;
@@ -456,71 +455,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 
 		protected override void BuildPredicate(ISqlPredicate predicate)
 		{
-			if (predicate is SqlPredicate.Between between
-				&& TryGetIntegerMarker(between.Expr1, out _)
-				&& TryGetIntegerMarker(between.Expr2, out var lower)
-				&& TryGetIntegerMarker(between.Expr3, out var upper))
-				predicate = new SqlPredicate.Between(between.Expr1, between.IsNot, lower, upper);
-
-			// Transform Exists predicate outside the scope of WHERE clauses
-			// It would be more efficient to perform in ConvertVisitor if there is a way to scope to WHERE only
-			if (predicate is SqlPredicate.Exists existsPredicate
-				&& BuildStep != Step.WhereClause)
-			{
-				var cloneVisitor = new SqlQueryCloneVisitor();
-				var query = (SelectQuery)cloneVisitor.Clone(existsPredicate.SubQuery, static e => e is not SqlCteTable);
-				var replacements = new Dictionary<IQueryElement, IQueryElement>();
-				cloneVisitor.GetReplacements(replacements);
-
-				// Finalized names live outside the AST in linq2db 6.5.1. Keep them when
-				// cloning at build time, after the statement's aliasing pass has completed.
-				foreach (var replacement in replacements)
-				{
-					switch (replacement.Key)
-					{
-						case SqlTableSource source when AliasesContext.GetTableAlias(source) is { } alias:
-							AliasesContext.SetTableAlias((SqlTableSource)replacement.Value, alias);
-							break;
-						case SqlColumn column:
-							AliasesContext.SetColumnAlias((SqlColumn)replacement.Value, AliasesContext.GetColumnAlias(column));
-							break;
-						case SqlFieldBase field:
-							AliasesContext.SetFieldName((SqlExpressionBase)replacement.Value, AliasesContext.GetFieldName(field));
-							break;
-					}
-				}
-
-				query = reduceSelector(query);
-
-				// If there there are Set operator (e.g. UNION etc), reduce the selector of each set member 
-				// and wrap around a subquery with a single row
-				if (query.SetOperators.Count > 0)
-				{
-					for (var i = 0; i < query.SetOperators.Count; i++)
-					{
-						query.SetOperators[i] = new SqlSetOperator(reduceSelector(query.SetOperators[i].SelectQuery), query.SetOperators[i].Operation);
-					}
-
-					// SqlQuery as Table source fails, falling back to raw SQL
-					//var subQuery = query;
-					//query = prepareQuery(new SelectQuery());
-					//query.From.Table(subQuery);
-
-					StringBuilder.Append("(SELECT 1 FROM (");
-					var isNullPredicate = new SqlPredicate.IsNull(query, !existsPredicate.IsNot);
-					BuildExpression(isNullPredicate.Precedence, isNullPredicate.Expr1);
-					StringBuilder.Append(") FETCH FIRST 1 ROWS ONLY) ");
-					StringBuilder.Append(isNullPredicate.IsNot ? " IS NOT NULL" : " IS NULL");
-				}
-				else
-				{
-					// Fetch a single row for IS NULL to work
-					query.Select.Take(1, null);
-					base.BuildPredicate(new SqlPredicate.IsNull(query, !existsPredicate.IsNot));
-				}
-				
-				return;
-			}
+			predicate = OptimizePredicateParameters(predicate);
 
 			base.BuildPredicate(predicate);
 		}
