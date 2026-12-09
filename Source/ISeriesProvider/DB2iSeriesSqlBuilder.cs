@@ -523,17 +523,6 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			}
 
 			base.BuildPredicate(predicate);
-
-			// Reduces selector to a single column
-			SelectQuery reduceSelector(SelectQuery query)
-			{
-				if (query.Select.Columns.Count == 0)
-					query.Select.Columns.Add(new SqlColumn(query, new SqlExpression(MappingSchema.GetDbDataType(typeof(string)), "'.'")));
-				else if (query.Select.Columns.Count > 1)
-					query.Select.Columns.RemoveRange(1, query.Select.Columns.Count - 1);
-
-				return query;
-			}
 		}
 
 		protected override void BuildInListPredicate(SqlPredicate.InList predicate)

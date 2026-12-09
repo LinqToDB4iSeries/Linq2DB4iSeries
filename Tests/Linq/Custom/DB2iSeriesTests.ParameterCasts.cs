@@ -83,14 +83,45 @@ namespace Tests.DataProvider
 				[new ParameterCastRow { Id = 1 }]);
 			var left = 17;
 			var right = 23;
-			// EXCEPT makes the projected values observable to Any.
-			var difference = table.Select(_ => Sql.AsSql(left))
-				.Except(table.Select(_ => Sql.AsSql(right)));
+			// The first column matches. EXCEPT must also compare the second column.
+			var query = from outer in table
+				let difference = table.Where(row => row.Id == outer.Id)
+					.Select(row => new { row.Id, Value = Sql.AsSql(left) })
+					.Except(table.Select(row => new { row.Id, Value = Sql.AsSql(right) }))
+				select new { Exists = difference.Any(), NotExists = !difference.Any() };
 
-			difference.Any().ShouldBeTrue();
-
+			var result = query.Single();
+			result.Exists.ShouldBeTrue();
+			result.NotExists.ShouldBeFalse();
 			right = 17;
-			difference.Any().ShouldBeFalse();
+			result = query.Single();
+			result.Exists.ShouldBeFalse();
+			result.NotExists.ShouldBeTrue();
+		}
+
+		[Test]
+		public void ExistsInCaseInsideWhere([DataSources] string context)
+		{
+			using var db = GetDataContext(context);
+			using var table = db.CreateLocalTable(nameof(ExistsInCaseInsideWhere),
+				[new ParameterCastRow { Id = 1 }, new ParameterCastRow { Id = 2 }]);
+			var query = table.Where(outer => (table.Any(row => row.Id < outer.Id) ? outer.Id : -outer.Id) > 0);
+
+			query.Single().Id.ShouldBe(2);
+		}
+
+		[Test]
+		public void ExistsOverParameterizedTake([DataSources] string context)
+		{
+			using var db = GetDataContext(context);
+			using var table = db.CreateLocalTable(nameof(ExistsOverParameterizedTake),
+				[new ParameterCastRow { Id = 1 }]);
+			var limit = 0;
+			var query = table.Select(_ => table.Take(limit).Any());
+
+			query.Single().ShouldBeFalse();
+			limit = 1;
+			query.Single().ShouldBeTrue();
 		}
 
 		[Test]

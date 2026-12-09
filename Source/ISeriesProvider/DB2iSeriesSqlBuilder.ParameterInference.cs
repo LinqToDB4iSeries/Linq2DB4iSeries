@@ -84,6 +84,17 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			return predicate;
 		}
 
+		private ISqlPredicate OptimizePredicateParameters(ISqlPredicate predicate)
+		{
+			// All three members of a BETWEEN predicate can be untyped markers. The left and right expressions supply the type for the lower and upper bounds.
+			if (predicate is SqlPredicate.Between between
+				&& TryGetIntegerMarker(between.Expr1, out _)
+				&& TryGetIntegerMarker(between.Expr2, out var lower)
+				&& TryGetIntegerMarker(between.Expr3, out var upper))
+				predicate = new SqlPredicate.Between(between.Expr1, between.IsNot, lower, upper);
+			return predicate;
+		}
+
 		private bool TryGetIntegerMarker(ISqlExpression expression, out SqlParameter parameter, bool allowNullable = false)
 		{
 			// The wrapper keeps rendering dependent on the current execution's parameter metadata.

@@ -10,6 +10,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 	public class DB2iSeriesSqlExpressionConvertVisitor : SqlExpressionConvertVisitor
 	{
 		private static readonly string[] DB2LikeCharactersToEscape = ["%", "_"];
+		private bool allowNativeExists;
 
 		public DB2iSeriesSqlExpressionConvertVisitor(bool allowModify) : base(allowModify)
 		{
@@ -254,6 +255,68 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				|| IsOrderDependentWindowFunction(func.FunctionName)
 				|| func.FunctionName is "NTILE";
 
+		public override IQueryElement? Visit(IQueryElement? element)
+		{
+			// Capture wether native EXISTS is allowed, which is only in WHERE and HAVING clauses, and not in predicates or expressions.
+			var previous = allowNativeExists;
+			allowNativeExists = element is SqlWhereClause or SqlHavingClause
+				|| (previous && element is ISqlPredicate or SqlNullabilityExpression);
+			try
+			{
+				return base.Visit(element);
+			}
+			finally
+			{
+				allowNativeExists = previous;
+			}
+		}
+
+		// A shared EXISTS condition can be rendered in WHERE and also in a restricted slot.
+		// Keep its conversion local to the occurrence without changing how other predicates are optimized.
+		private static bool HasContextDependentPredicate(IQueryElement element)
+			=> element switch
+			{
+				SqlPredicate.Exists => true,
+				SqlPredicate.Not not => HasContextDependentPredicate(not.Predicate),
+				SqlSearchCondition condition => condition.Predicates.Exists(HasContextDependentPredicate),
+				_ => false,
+			};
+
+		public override VisitMode GetVisitMode(IQueryElement element)
+		{
+			var mode = base.GetVisitMode(element);
+
+			// Change to transform mode for a predicate that is context-dependent, so it can be replaced with a different predicate in the restricted slot.
+			return mode == VisitMode.Modify && HasContextDependentPredicate(element)
+				? VisitMode.Transform
+				: mode;
+		}
+
+		protected override bool IsReplaceable(IQueryElement element)
+			=> !HasContextDependentPredicate(element) && base.IsReplaceable(element);
+
+		public override IQueryElement NotifyReplaced(IQueryElement newElement, IQueryElement oldElement)
+			=> HasContextDependentPredicate(oldElement) ? newElement : base.NotifyReplaced(newElement, oldElement);
+
+		protected override IQueryElement VisitExistsPredicate(SqlPredicate.Exists predicate)
+		{
+			var converted = base.VisitExistsPredicate(predicate);
+
+			// If the predicate is in a context that allows native EXISTS or has been transformed to a different predicate, return it.
+			// Otherwise, wrap it in a SELECT that returns NULL for no match and 1 for a match, so it can be used in a context that requires an expression.
+			if (allowNativeExists || converted is not SqlPredicate.Exists exists)
+				return converted;
+
+			// A zero limit makes EXISTS false on any version and avoids FETCH FIRST 0, which IBM i 7.1 rejects.
+			if (exists.SubQuery is { HasSetOperators: false, Select.TakeValue: SqlValue { Value: 0 } })
+				return SqlPredicate.MakeBool(exists.IsNot);
+
+			// A scalar SELECT over the dummy table returns 1 for a match and NULL for no match.
+			var wrapper = new SelectQuery();
+			wrapper.Select.AddColumn(new SqlValue(1));
+			wrapper.Where.SearchCondition.AddExists(exists.SubQuery);
+			return new SqlPredicate.IsNull(wrapper, !exists.IsNot);
+		}
 	}
 }
 
