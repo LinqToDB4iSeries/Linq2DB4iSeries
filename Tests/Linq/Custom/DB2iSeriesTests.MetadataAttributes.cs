@@ -33,9 +33,14 @@ namespace Tests.DataProvider
 		{
 			using (var db = GetDataContext(context))
 			{
-				var v = db.Person.FirstOrDefault(x => Sql.TrimLeft(" " + x.FirstName) == x.FirstName);
+				var v = db.Person.Select(x => new 
+				{
+					Trimmed = Sql.TrimLeft(" " + x.FirstName),
+					x.FirstName
+				}).FirstOrDefault();
 
 				Assert.That(v, Is.Not.Null);
+				Assert.That(v.Trimmed, Is.EqualTo(v.FirstName));
 			}
 		}
 
@@ -44,9 +49,14 @@ namespace Tests.DataProvider
 		{
 			using (var db = GetDataContext(context))
 			{
-				var v = db.Person.FirstOrDefault(x => Sql.TrimLeft(x.FirstName + " ") == x.FirstName);
+				var v = db.Person.Select(x => new 
+				{
+					Trimmed = Sql.TrimRight(x.FirstName + " "),
+					x.FirstName
+				}).FirstOrDefault();
 
 				Assert.That(v, Is.Not.Null);
+				Assert.That(v.Trimmed, Is.EqualTo(v.FirstName));
 			}
 		}
 

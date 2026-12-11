@@ -84,8 +84,8 @@ namespace Tests.DataProvider
 					TestType<byte[]>(conn, "blobDataType", DataType.VarBinary, skipDefaultNull: true, skipUndefinedNull: true,
 						skipDefault: true, skipUndefined: true), Is.EqualTo(new byte[] { 0xF2, 0xF3, 0xF4 }));
 
-				Assert.That(TestType<string>(conn, "graphicDataType", DataType.Char), Is.EqualTo("graphic"));
-				Assert.That(TestType<string>(conn, "vargraphicDataType", DataType.VarChar), Is.EqualTo("vargraphic"));
+				Assert.That(TestType<string>(conn, "graphicDataType", DataType.NChar), Is.EqualTo("graphic"));
+				Assert.That(TestType<string>(conn, "vargraphicDataType", DataType.NVarChar), Is.EqualTo("vargraphic"));
 
 				Assert.That(TestType<DateTime?>(conn, "dateDataType", DataType.Date, skipDefault: true, skipUndefined: true),
 					Is.EqualTo(new DateTime(2012, 12, 12)));

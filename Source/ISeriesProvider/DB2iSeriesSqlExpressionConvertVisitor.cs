@@ -140,82 +140,99 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			};
 		}
 
-
 		public override ISqlExpression ConvertSqlFunction(SqlFunction func)
 		{
 			return func.Name switch
 			{
-				"Convert" => ConvertConvertSqlFunction(func),
-				//Transform all datatype conversions to datatype functions
-				"Millisecond" => Div(new SqlFunction(func.Type, "Microsecond", func.Parameters), 1000),
-				"SmallDateTime" or "DateTime" or "DateTime2" => new SqlFunction(func.Type, "TimeStamp", func.Parameters),
-				"UInt16" => new SqlFunction(func.Type, "Int", func.Parameters),
-				"UInt32" => new SqlFunction(func.Type, "BigInt", func.Parameters),
-				"UInt64" => new SqlFunction(func.Type, "Decimal", func.Parameters),
-				"Byte" or "SByte" or "Int16" => new SqlFunction(func.Type, "SmallInt", func.Parameters),
-				"Int32" => new SqlFunction(func.Type, "Int", func.Parameters),
-				"Int64" => new SqlFunction(func.Type, "BigInt", func.Parameters),
-				"Double" => new SqlFunction(func.Type, "Float", func.Parameters),
-				"Single" => new SqlFunction(func.Type, "Real", func.Parameters),
-				"Money" => new SqlFunction(func.Type, "Decimal", func.Parameters[0], new SqlValue(19), new SqlValue(4)),
-				"SmallMoney" => new SqlFunction(func.Type, "Decimal", func.Parameters[0], new SqlValue(10), new SqlValue(4)),
-				"NChar" or "NVarChar" => new SqlFunction(func.Type, "Graphic", func.Parameters),
-				//SqlValue parameter check to distinguish between Decimal datatype pseudofunction and actual conversion function
-				"Decimal" when func.Parameters.Length == 1 && func.Parameters[0] is not SqlValue => new SqlFunction(func.Type, "Decimal", func.Parameters[0], new SqlValue(DB2iSeriesDbTypes.DbDecimal.DefaultPrecision!), new SqlValue(DB2iSeriesDbTypes.DbDecimal.DefaultScale!)),
+				////Transform all casts converted to functions in ConvertConversion
+				//"Millisecond" => Div(new SqlFunction(func.Type, "Microsecond", func.Parameters), 1000),
+				//nameof(DataType.SmallDateTime) or
+				//nameof(DataType.DateTime) or
+				//nameof(DataType.DateTime2) => new SqlFunction(func.Type, Constants.DbTypes.TimeStamp, func.Parameters),
+				//nameof(DataType.UInt16) => new SqlFunction(func.Type, Constants.DbTypes.Integer, func.Parameters),
+				//nameof(DataType.UInt32) => new SqlFunction(func.Type, Constants.DbTypes.BigInt, func.Parameters),
+				//nameof(DataType.UInt64) => new SqlFunction(func.Type, Constants.DbTypes.Decimal, func.Parameters),
+				//nameof(DataType.Byte) or 
+				//nameof(DataType.SByte) or 
+				//nameof(DataType.Int16) => new SqlFunction(func.Type, Constants.DbTypes.SmallInt, func.Parameters),
+				//nameof(DataType.Int32) => new SqlFunction(func.Type, Constants.DbTypes.Integer, func.Parameters),
+				//nameof(DataType.Int64) => new SqlFunction(func.Type, Constants.DbTypes.BigInt, func.Parameters),
+				//nameof(DataType.Double) => new SqlFunction(func.Type, Constants.DbTypes.Float, func.Parameters),
+				//nameof(DataType.Single) => new SqlFunction(func.Type, Constants.DbTypes.Real, func.Parameters),
+				//nameof(DataType.Money) => new SqlFunction(func.Type, Constants.DbTypes.Decimal, func.Parameters[0], new SqlValue(19), new SqlValue(4)),
+				//nameof(DataType.SmallMoney) => new SqlFunction(func.Type, Constants.DbTypes.Decimal, func.Parameters[0], new SqlValue(10), new SqlValue(4)),
+				//nameof(DataType.NChar) or nameof(DataType.NVarChar) when func.Parameters[0].SystemType!.ToUnderlying() == typeof(string) => new SqlFunction(func.Type, Constants.DbTypes.VarGraphic, func.Parameters),
+				//nameof(DataType.NChar) or nameof(DataType.NVarChar) => new SqlFunction(func.Type, Constants.DbTypes.Char, func.Parameters),
+				//nameof(DataType.Text) => new SqlFunction(func.Type, Constants.DbTypes.Clob, func.Parameters),
+				//nameof(DataType.NText) => new SqlFunction(func.Type, Constants.DbTypes.NClob, func.Parameters),
+				////SqlValue parameter check to distinguish between Decimal datatype pseudofunction and actual conversion function
+				//nameof(DataType.Decimal) when func.Parameters.Length == 1 && func.Parameters[0] is not SqlValue 
+				//	=> new SqlFunction(func.Type, Constants.DbTypes.Decimal, func.Parameters[0], new SqlValue(DB2iSeriesDbTypes.DbDecimal.DefaultPrecision!), new SqlValue(DB2iSeriesDbTypes.DbDecimal.DefaultScale!)),
+				PseudoFunctions.LENGTH => new SqlFunction(func.Type, "CHAR_LENGTH", func.Parameters),
+				PseudoFunctions.CONVERT_FORMAT => throw new LinqToDBException("CONVERT_FORMAT is not supported on IBM i."),
 				_ => base.ConvertSqlFunction(func),
 			};
 		}
 
-		private SqlFunction ConvertConvertSqlFunction(SqlFunction func)
+		protected override ISqlExpression ConvertConversion(SqlCastExpression cast)
 		{
-			// When func is "Convert" the first parameter is the target type and the second parameter is the value to convert.
-			var targetType = func.Parameters[0];
-			var valueToConvert = func.Parameters[1];
-			var valueType = QueryHelper.GetDbDataType(valueToConvert, MappingSchema);
+			// If converting a float type to an integer type, floor the float value before converting to avoid an exception on a non-integer value.
+			cast = FloorBeforeConvert(cast);
 
-			switch (targetType)
+			var argument = cast.Expression;
+
+			// If the argument is null, the cast must be mandatory to avoid generating an invalid SQL expression.
+			if (argument is SqlValue sqlValue && sqlValue.Value == null)
+				return cast.MakeMandatory();
+
+			var toType = cast.ToType;
+
+			// Sized string casts must retain their target width for padding, encoding changes and LOB promotion.
+			if (cast.IsMandatory && toType.DataType.IsStringType && toType.Length is > 0 and < int.MaxValue)
+				return cast;
+
+			//var argumentType = QueryHelper.GetDbDataType(cast.Expression, MappingSchema);
+
+			// Convert cast to a scalar conversion function call with the target type as the function name when converting to string types or length/precision exist,
+			// if the argument is not a query parameter or it cannot be null, because TYPE_FUNC(Null) is invalid SQL. The cast must be mandatory in that case.
+			//if (argument is not SqlParameter p || !NullabilityContext.CanBeNull(p))
+			//{
+			//	if (toType.SystemType == typeof(string) && argumentType.SystemType != typeof(string))
+			//		return new SqlFunction(toType, "VarChar", argument);
+				
+			//	//if (toType.Length > 0)
+			//	//	return new SqlFunction(cast.Type, toType.DataType.ToString(), argument, new SqlValue(toType.Length));
+
+			//	if (toType.Precision > 0)
+			//		return new SqlFunction(cast.Type, toType.DataType.ToString(), argument, new SqlValue(toType.Precision), new SqlValue(toType.Scale ?? 0));
+			//}
+
+			// If the cast is not mandatory, and the argument is a query parameter, and the target type matches the parameter's type, return the parameter as-is.
+			if (!cast.IsMandatory && QueryHelper.UnwrapNullablity(argument) is SqlParameter param)
 			{
-				//Conversion when target type is expressed as SqlDataType
-				case SqlDataType:
-					if (valueType.SystemType == typeof(string) && valueToConvert.SystemType != typeof(string))
-					{
-						return new SqlFunction(func.Type, "RTrim", new SqlFunction(MappingSchema.GetDbDataType(typeof(string)), "Char", valueToConvert));
-					}
-					else if (valueType.Length > 0)
-					{
-						return new SqlFunction(func.Type, valueType.DataType.ToString(), valueToConvert, new SqlValue(valueType.Length));
-					}
-					else if (valueType.Precision > 0)
-					{
-						return new SqlFunction(func.Type, valueType.DataType.ToString(), valueToConvert, new SqlValue(valueType.Precision), new SqlValue(valueType.Scale ?? 0));
-					}
-					else
-					{
-						//return new SqlFunction(func.Type, type.DataType.ToString(), valueToConvert);
-						return func;
-					}
+				if (toType.Equals(param.Type))
+					return param;
 
-				//Conversion when target type is expressed as pseudofunction e.g. Decimal(10)
-				case SqlFunction f:
-					//Conversion is setup with the datatype as the left operand. Character datatypes are presented as 
-					//functions e.g. VarChar(1000). DB2 has a convert function for almost all datatypes named after the type.
-					//So Linq2db Convert(VarChar(1000),SomeValue) needs to be converted to VarChar(SomeValue)
-					if (f.Name.In(StringComparer.InvariantCultureIgnoreCase, 
-						Constants.DbTypes.Char, Constants.DbTypes.Graphic, Constants.DbTypes.VarChar, Constants.DbTypes.VarGraphic))
-						return new SqlFunction(func.Type, f.Name, valueToConvert);
+				var paramSystemType = param.Type.SystemType.UnwrapNullableType();
 
-					else if (f.Parameters.Length == 1)
-						return new SqlFunction(func.Type, f.Name, valueToConvert, f.Parameters[0]);
-					else 
-						return new SqlFunction(func.Type, f.Name, valueToConvert, f.Parameters[0], f.Parameters[1]);
+				switch (toType.DataType)
+				{
+					case DataType.Int32:
+						if (paramSystemType == typeof(short))
+							return param;
+						break;
+					case DataType.Int64:
+						if (paramSystemType == typeof(short))
+							return param;
+						if (paramSystemType == typeof(int))
+							return param;
+						break;
 
-				//Conversion when target type is expressed as any SQL literal
-				case SqlExpression e:
-					return new SqlFunction(func.Type, e.Expr, valueToConvert);
-
-				default:
-					return func;
+						//TODO: probably others
+				}
 			}
+
+			return base.ConvertConversion(cast);
 		}
 
 		public override ISqlExpression ConvertSqlExpression(SqlExpression element)

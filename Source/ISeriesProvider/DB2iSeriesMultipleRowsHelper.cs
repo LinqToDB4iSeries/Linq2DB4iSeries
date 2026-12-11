@@ -26,7 +26,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				var columnType = ColumnTypes[i];
 				
 				// Get the type to cast to
-				var dbDataType = MappingSchema.GetDbTypeForCast(columnType, value, db2ISeriesSqlProviderFlags);
+				var dbDataType = MappingSchema.GetValueBasedCastType(columnType, value);
 				dbDataType = MappingSchema.SanitizeDbDataType(dbDataType, db2ISeriesSqlProviderFlags);
 				var casttype = dbDataType.DbType;
 

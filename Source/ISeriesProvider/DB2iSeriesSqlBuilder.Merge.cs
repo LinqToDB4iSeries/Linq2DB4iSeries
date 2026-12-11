@@ -1,6 +1,5 @@
-using System.Collections.Generic;
-
 using LinqToDB.Internal.SqlQuery;
+using System.Collections.Generic;
 
 namespace LinqToDB.DataProvider.DB2iSeries
 {
@@ -15,7 +14,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 
 			base.BuildMergeStatement(merge);
 		}
-		
+
 		// Upstream calls BuildTypedExpression immediately when this hook returns true.
 		// Keep the marker local to rendering, since the source rows can be shared.
 		protected override bool IsSqlValuesTableValueTypeRequired(SqlValuesTable source, IReadOnlyList<List<ISqlExpression>> rows, int row, int column)
@@ -26,7 +25,9 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			return row == -1 || _valuesTableParameter != null;
 		}
 
-		protected override void BuildTypedExpression(DbDataType dataType, ISqlExpression value)
+		// Called via BuildTypedExpression when IsSqlValuesTableValueTypeRequired returns true for a parameterized value in a VALUES table.
+		// Returns the cast type for the parameter and resets the marker to null. The cast type is used to build a typed expression for the parameter.
+		private DbDataType ApplyValueTableParameterCastType(DbDataType dataType, ISqlExpression value)
 		{
 			if (_valuesTableParameter is { } parameter && ReferenceEquals(parameter, value))
 			{
@@ -34,7 +35,8 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				dataType = GetParameterCastType(parameter) ?? dataType;
 			}
 
-			base.BuildTypedExpression(dataType, value);
+			return dataType;
 		}
+
 	}
 }

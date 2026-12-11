@@ -9,6 +9,52 @@ namespace LinqToDB.DataProvider.DB2iSeries
 {
 	internal class DB2iSeriesMemberTranslator : DB2MemberTranslator
 	{
+		protected override IMemberTranslator CreateConvertMemberTranslator()
+			=> new DB2iSeriesConvertMemberTranslator();
+
+		private sealed class DB2iSeriesConvertMemberTranslator : ConvertMemberTranslatorDefault
+		{
+			protected override ISqlExpression? TranslateConvert(ITranslationContext translationContext,
+				ISqlExpression typeExpression, ISqlExpression sqlExpression, TranslationFlags translationFlags)
+			{
+				var conversion = base.TranslateConvert(translationContext, typeExpression, sqlExpression, translationFlags);
+				if (conversion is SqlCastExpression cast && cast.ToType.DataType.IsStringType
+					&& cast.ToType.Length is > 0 and < int.MaxValue)
+					return cast.MakeMandatory();
+
+				return conversion;
+			}
+		}
+
+		protected override IMemberTranslator CreateSqlTypesTranslator()
+			=> new DB2iSeriesSqlTypesTranslation();
+
+		private sealed class DB2iSeriesSqlTypesTranslation : SqlTypesTranslation
+		{
+			// Use the national character types from SqlTypesTranslationDefault. DB2's
+			// SqlTypesTranslation maps these to CHAR, which loses IBM i type semantics.
+			protected override Expression? ConvertNVarChar(ITranslationContext translationContext, MethodCallExpression methodCall, TranslationFlags translationFlags)
+			{
+				if (!translationContext.TryEvaluate<int>(methodCall.Arguments[0], out var length))
+					return null;
+
+				return MakeSqlTypeExpression(translationContext, methodCall, t => t.WithDataType(DataType.NVarChar).WithLength(length));
+			}
+
+			protected override Expression ConvertDefaultNVarChar(ITranslationContext translationContext, MemberExpression memberExpression, TranslationFlags translationFlags)
+			{
+				var type = translationContext.MappingSchema.GetDbDataType(typeof(string)).WithDataType(DataType.NVarChar);
+				return translationContext.CreatePlaceholder(translationContext.CurrentSelectQuery, new SqlValue(type, ""), memberExpression);
+			}
+
+			protected override Expression ConvertDefaultNChar(ITranslationContext translationContext, MemberExpression memberExpression, TranslationFlags translationFlags)
+			{
+				var type = translationContext.MappingSchema.GetDbDataType(typeof(char))
+					.WithSystemType(typeof(string)).WithDataType(DataType.NChar).WithLength(null);
+				return translationContext.CreatePlaceholder(translationContext.CurrentSelectQuery, new SqlValue(type, ""), memberExpression);
+			}
+		}
+
 		protected override IMemberTranslator CreateSqlFunctionsMemberTranslator()
 			=> new DB2iSeriesSqlFunctionsMemberTranslator();
 

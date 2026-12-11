@@ -370,7 +370,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 		protected override DbDataType? GetParameterCastType(SqlParameter parameter)
 		{
 			var value = parameter.GetParameterValue(RenderContext.EvaluationContext.ParameterValues);
-			var type = MappingSchema.GetDbTypeForCast(value.DbDataType, value.ProviderValue, DB2iSeriesSqlProviderFlags);
+			var type = MappingSchema.GetValueBasedCastType(value.DbDataType, value.ProviderValue);
 			return type.DataType == DataType.Undefined ? null : type;
 		}
 
@@ -396,25 +396,6 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			base.BuildSqlCastExpression(castExpression);
 		}
 
-		public override void BuildSqlValue(SqlValue value)
-		{
-			if (value.Value == null)
-			{
-				var typeToCast = MappingSchema.GetDbTypeForCast(value.ValueType, null, DB2iSeriesSqlProviderFlags);
-
-				if (typeToCast.DataType != DataType.Undefined)
-				{
-					StringBuilder.Append("CAST(NULL AS ");
-					BuildDataType(StringBuilder, typeToCast);
-					//StringBuilder.Append(typeToCast.ToSqlString());
-					StringBuilder.Append(')');
-					return;
-				}
-			}
-
-			base.BuildSqlValue(value);
-		}
-
 		//Same as BasicBuilder but handles allow NULL as blank
 		protected override void BuildCreateTableNullAttribute(SqlField field, DefaultNullable defaulNullable)
 		{
@@ -423,7 +404,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 
 			if (defaulNullable == DefaultNullable.NotNull && !field.CanBeNull)
 				return;
-
+			
 			StringBuilder.Append(field.CanBeNull ? " " : "NOT NULL");
 		}
 

@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Reflection;
 
-using static LinqToDB.Sql;
-
 using LinqToDB.Metadata;
 using LinqToDB.Mapping;
 
@@ -47,19 +45,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				};
 			}
 
-			if (type == typeof(Types))
-			{
-				return memberInfo.Name switch
-				{
-					nameof(Types.TinyInt) => [attributes.TinyInt],
-					nameof(Types.DefaultNChar) => [attributes.DefaultGraphic],
-					nameof(Types.DefaultNVarChar) => [attributes.DefaultGraphic],
-					nameof(Types.NChar) => [attributes.Graphic],
-					nameof(Types.NVarChar) => [attributes.Graphic],
-					_ => []
-				};
-			}
-
+			//Obsolete API will be removed at version 7.
 			if (type == typeof(Linq.Expressions))
 			{
 				return memberInfo.Name switch

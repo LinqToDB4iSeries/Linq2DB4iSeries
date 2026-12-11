@@ -57,6 +57,9 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			public bool HasLength => DefaultLength.HasValue;
 			public bool HasPrecision => DefaultPrecision.HasValue;
 			public bool HasScale => DefaultPrecision.HasValue && DefaultScale.HasValue;
+
+			public static implicit operator string(DbTypeInfo dbTypeInfo) => dbTypeInfo.Name;
+			public static implicit operator DataType(DbTypeInfo dbTypeInfo) => dbTypeInfo.DataType;
 		}
 
 		private const int MAX_CHAR_LENGTH = 32740;
@@ -234,7 +237,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			return dbDataType;
 		}
 
-		public static DbDataType UpCastDbDataTypeToFit(DbDataType dbDataType, object? value)
+		public static DbDataType GetValueBasedCastType(DbDataType dbDataType, object? value)
 		{
 			var originalDbDataDatype = dbDataType;
 			
