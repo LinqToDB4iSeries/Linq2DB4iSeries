@@ -42,73 +42,78 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				if (dataProvider.ProviderType.IsDB2()
 					&& dataProvider.Adapter.WrappedAdapter is DB2ProviderAdapter db2Adapter)
 				{
-					if (dataProvider.TryGetProviderConnection(dataConnection, out var connection))
-						return ProviderSpecificCopyImpl_DB2(
-							table,
-							options.BulkCopyOptions,
-							source,
-							dataConnection,
-							connection!,
-							db2Adapter.BulkCopy,
-							TraceAction);
+					var dbConnection = dataConnection.OpenDbConnection();
+
+					return ProviderSpecificCopyImpl_DB2(
+						table,
+						options.BulkCopyOptions,
+						source,
+						dataConnection,
+						dbConnection,
+						db2Adapter.BulkCopy,
+						TraceAction);
 				}
 #if NETFRAMEWORK
 				else if (dataProvider.ProviderType.IsAccessClient()
 					&& dataProvider.Adapter.WrappedAdapter is DB2iSeriesAccessClientProviderAdapter idb2Adapter)
 				{
-					if (dataProvider.TryGetProviderConnection(dataConnection, out var connection))
-						// call the synchronous provider-specific implementation
-						return ProviderSpecificCopyImpl_AccessClient(
-							table,
-							options,
-							source,
-							dataConnection,
-							connection!,
-							idb2Adapter,
-							TraceAction);
+					var dbConnection = dataConnection.OpenDbConnection();
+
+					// call the synchronous provider-specific implementation
+					return ProviderSpecificCopyImpl_AccessClient(
+						table,
+						options,
+						source,
+						dataConnection,
+						dbConnection,
+						idb2Adapter,
+						TraceAction);
 				}
 #endif
 			}
+
 			return MultipleRowsCopy(table, options, source);
 		}
 		
-		protected override Task<BulkCopyRowsCopied> ProviderSpecificCopyAsync<T>(ITable<T> table, DataOptions options, IEnumerable<T> source, CancellationToken cancellationToken)
+		protected override async Task<BulkCopyRowsCopied> ProviderSpecificCopyAsync<T>(ITable<T> table, DataOptions options, IEnumerable<T> source, CancellationToken cancellationToken)
 		{
 			if (table.DataContext is DataConnection dataConnection)
 			{
 				if (dataProvider.ProviderType.IsDB2()
 					&& dataProvider.Adapter.WrappedAdapter is DB2ProviderAdapter db2Adapter)
 				{
-					if (dataProvider.TryGetProviderConnection(dataConnection, out var connection))
-						// call the synchronous provider-specific implementation as provider doesn't support async
-						return Task.FromResult(ProviderSpecificCopyImpl_DB2(
-							table,
-							options.BulkCopyOptions,
-							source,
-							dataConnection,
-							connection!,
-							db2Adapter.BulkCopy,
-							TraceAction));
+					var dbConnection = await dataConnection.OpenDbConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+					// call the synchronous provider-specific implementation as provider doesn't support async
+					return ProviderSpecificCopyImpl_DB2(
+						table,
+						options.BulkCopyOptions,
+						source,
+						dataConnection,
+						dbConnection,
+						db2Adapter.BulkCopy,
+						TraceAction);
 				}
 #if NETFRAMEWORK
 				else if (dataProvider.ProviderType.IsAccessClient()
 					&& dataProvider.Adapter.WrappedAdapter is DB2iSeriesAccessClientProviderAdapter idb2Adapter)
 				{
-					if (dataProvider.TryGetProviderConnection(dataConnection, out var connection))
-						// call the synchronous provider-specific implementation as provider doesn't support async
-						return Task.FromResult(ProviderSpecificCopyImpl_AccessClient(
-							table,
-							options,
-							source,
-							dataConnection,
-							connection!,
-							idb2Adapter,
-							TraceAction));
+					var dbConnection = await dataConnection.OpenDbConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+					// call the synchronous provider-specific implementation as provider doesn't support async
+					return ProviderSpecificCopyImpl_AccessClient(
+						table,
+						options,
+						source,
+						dataConnection,
+						dbConnection,
+						idb2Adapter,
+						TraceAction);
 				}
 #endif
 			}
 
-			return MultipleRowsCopyAsync(table, options, source, cancellationToken);
+			return await MultipleRowsCopyAsync(table, options, source, cancellationToken).ConfigureAwait(false);
 		}
 
 		protected override async Task<BulkCopyRowsCopied> ProviderSpecificCopyAsync<T>(ITable<T> table, DataOptions options, IAsyncEnumerable<T> source, CancellationToken cancellationToken)
@@ -118,24 +123,22 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				if (dataProvider.ProviderType == DB2iSeriesProviderType.DB2
 					&& dataProvider.Adapter.WrappedAdapter is DB2ProviderAdapter adapter)
 				{
-					if (dataProvider.TryGetProviderConnection(dataConnection, out var connection))
-					{
-						var enumerator = source.GetAsyncEnumerator(cancellationToken);
-						
-						await using (enumerator.ConfigureAwait(false))
-						{
-							var sourceData = await AsyncToSyncEnumerable(enumerator);
+					var enumerator = source.GetAsyncEnumerator(cancellationToken);
+					var dbConnection = await dataConnection.OpenDbConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-							// call the synchronous provider-specific implementation as provider doesn't support async
-							return ProviderSpecificCopyImpl_DB2(
-								table,
-								options.BulkCopyOptions,
-								sourceData,
-								dataConnection,
-								connection!,
-								adapter.BulkCopy,
-								TraceAction);
-						}
+					await using (enumerator.ConfigureAwait(false))
+					{
+						var sourceData = await AsyncToSyncEnumerable(enumerator).ConfigureAwait(false);
+
+						// call the synchronous provider-specific implementation as provider doesn't support async
+						return ProviderSpecificCopyImpl_DB2(
+							table,
+							options.BulkCopyOptions,
+							sourceData,
+							dataConnection,
+							dbConnection,
+							adapter.BulkCopy,
+							TraceAction);
 					}
 				}
 #if NETFRAMEWORK
@@ -143,20 +146,21 @@ namespace LinqToDB.DataProvider.DB2iSeries
 					&& dataProvider.Adapter.WrappedAdapter is DB2iSeriesAccessClientProviderAdapter idb2Adapter)
 				{
 					var enumerator = source.GetAsyncEnumerator(cancellationToken);
+					var dbConnection = await dataConnection.OpenDbConnectionAsync(cancellationToken).ConfigureAwait(false);
+
 					await using (enumerator.ConfigureAwait(false))
 					{
-						var sourceData = await AsyncToSyncEnumerable(enumerator);
+						var sourceData = await AsyncToSyncEnumerable(enumerator).ConfigureAwait(false);
 
-						if (dataProvider.TryGetProviderConnection(dataConnection, out var connection))
-							// call the synchronous provider-specific implementation as provider doesn't support async
-							return ProviderSpecificCopyImpl_AccessClient(
-								table,
-								options,
-								sourceData,
-								dataConnection,
-								connection!,
-								idb2Adapter,
-								TraceAction);
+						// call the synchronous provider-specific implementation as provider doesn't support async
+						return ProviderSpecificCopyImpl_AccessClient(
+							table,
+							options,
+							sourceData,
+							dataConnection,
+							dbConnection,
+							idb2Adapter,
+							TraceAction);
 					}
 				}
 #endif
@@ -175,7 +179,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			return result;
 		}
 
-		private int GetMultipleRowsMaxBatchSize(DataOptions options)
+		private static int GetMultipleRowsMaxBatchSize(DataOptions options)
 		{
 			var maxBatchSize = options.BulkCopyOptions.MaxBatchSize ?? int.MaxValue;
 
@@ -183,18 +187,13 @@ namespace LinqToDB.DataProvider.DB2iSeries
 		}
 
 		protected override BulkCopyRowsCopied MultipleRowsCopy<T>(ITable<T> table, DataOptions options, IEnumerable<T> source)
-		{
-			return MultipleRowsCopy2(new DB2iSeriesMultipleRowsHelper<T>(table, options, dB2ISeriesSqlProviderFlags) { BatchSize = GetMultipleRowsMaxBatchSize(options) }, source, " FROM " + Constants.SQL.DummyTableName());
-		}
-
+			=> MultipleRowsCopy2(new DB2iSeriesMultipleRowsHelper<T>(table, options, dB2ISeriesSqlProviderFlags) { BatchSize = GetMultipleRowsMaxBatchSize(options) }, source, " FROM " + Constants.SQL.DummyTableName());
+		
 		protected override Task<BulkCopyRowsCopied> MultipleRowsCopyAsync<T>(ITable<T> table, DataOptions options, IEnumerable<T> source, CancellationToken cancellationToken)
-		{
-			return MultipleRowsCopy2Async(new DB2iSeriesMultipleRowsHelper<T>(table, options, dB2ISeriesSqlProviderFlags) { BatchSize = GetMultipleRowsMaxBatchSize(options) }, source, " FROM " + Constants.SQL.DummyTableName(), cancellationToken);
-		}
-
+			=>  MultipleRowsCopy2Async(new DB2iSeriesMultipleRowsHelper<T>(table, options, dB2ISeriesSqlProviderFlags) { BatchSize = GetMultipleRowsMaxBatchSize(options) }, source, " FROM " + Constants.SQL.DummyTableName(), cancellationToken);
+		
 		protected override Task<BulkCopyRowsCopied> MultipleRowsCopyAsync<T>(ITable<T> table, DataOptions options, IAsyncEnumerable<T> source, CancellationToken cancellationToken)
-		{
-			return MultipleRowsCopy2Async(new DB2iSeriesMultipleRowsHelper<T>(table, options, dB2ISeriesSqlProviderFlags) { BatchSize = GetMultipleRowsMaxBatchSize(options) }, source, " FROM " + Constants.SQL.DummyTableName(), cancellationToken);
-		}
+			=> MultipleRowsCopy2Async(new DB2iSeriesMultipleRowsHelper<T>(table, options, dB2ISeriesSqlProviderFlags) { BatchSize = GetMultipleRowsMaxBatchSize(options) }, source, " FROM " + Constants.SQL.DummyTableName(), cancellationToken);
+		
 	}
 }
