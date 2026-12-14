@@ -29,6 +29,8 @@
 		<PackageReference Include="System.Text.Json" />
 		<PackageReference Include="Microsoft.AspNetCore" />
 		<PackageReference Include="Microsoft.AspNetCore.SignalR" />
+		<PackageReference Include="Microsoft.AspNetCore.Http.Connections" />
+		<PackageReference Include="Microsoft.AspNetCore.WebUtilities" />
 	</ItemGroup>
 
 	<ItemGroup Condition=" '$(TargetFramework)' != 'net462' ">

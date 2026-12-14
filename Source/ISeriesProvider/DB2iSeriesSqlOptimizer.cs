@@ -1,5 +1,7 @@
+using LinqToDB.Internal.DataProvider;
 using LinqToDB.Internal.SqlProvider;
 using LinqToDB.Internal.SqlQuery;
+using LinqToDB.Internal.SqlQuery.Visitors;
 using LinqToDB.Mapping;
 using System;
 using System.Collections.Generic;
@@ -110,6 +112,21 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			statement.VisitAll(sanitizeNames);
 
 			return base.Finalize(mappingSchema, statement, dataOptions);
+		}
+
+		public override SqlStatement FinalizeStatement(SqlStatement statement, EvaluationContext context, DataOptions dataOptions, MappingSchema mappingSchema)
+		{
+			// Update and upsert finalization move temporary select columns into setters.
+			// Classify markers after that rewrite so those assignments use column inference.
+			statement = base.FinalizeStatement(statement, context, dataOptions, mappingSchema);
+
+			var visitor = new DB2iSeriesParameterCastVisitor(db2ISeriesSqlProviderFlags.SupportsMergeStatement,
+				castDistinctPredicateParameters: providerType == DB2iSeriesProviderType.Odbc);
+
+			return (SqlStatement)visitor.WrapParameters(statement,
+				WrapParametersVisitor.WrapFlags.InSelect |
+				WrapParametersVisitor.WrapFlags.InBinary |
+				WrapParametersVisitor.WrapFlags.InFunctionParameters);
 		}
 
 		public override SqlExpressionConvertVisitor CreateConvertVisitor(bool allowModify)

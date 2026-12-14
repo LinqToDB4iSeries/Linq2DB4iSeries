@@ -1,7 +1,6 @@
-﻿using LinqToDB.Data;
+using LinqToDB.Data;
 using LinqToDB.Internal.SqlProvider;
 using LinqToDB.Internal.SqlQuery;
-using LinqToDB.Internal.SqlQuery.Visitors;
 using LinqToDB.Mapping;
 using LinqToDB.SqlQuery;
 using System;
@@ -269,39 +268,6 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				? "FETCH FIRST {0} ROWS ONLY" : null;
 		}
 
-		//Same as DB2 provider - except no identityField internal state is held
-		//TODO: Check if idenityField is needed as in DB2 provider
-		public override int CommandCount(SqlStatement statement)
-		{
-			if (statement is SqlTruncateTableStatement trun)
-				return !DB2iSeriesSqlProviderFlags.SupportsTruncateTable && trun.ResetIdentity ?
-					1 + trun.Table!.IdentityFields.Count : 1;
-
-			return statement is SqlInsertStatement insertStatement && insertStatement.Insert.WithIdentity ? 2 : 1;
-		}
-
-		//Same as DB2 provider except it handles Truncate Support
-		protected override void BuildCommand(SqlStatement statement, int commandNumber)
-		{
-			if (statement is SqlTruncateTableStatement trun)
-			{
-				if (!DB2iSeriesSqlProviderFlags.SupportsTruncateTable)
-				{
-					var field = trun.Table!.IdentityFields[commandNumber - 1];
-
-					StringBuilder.Append("ALTER TABLE ");
-					BuildObjectName(StringBuilder, trun.Table.TableName, ConvertType.NameToQueryTable, true, trun.Table.TableOptions);
-					StringBuilder.Append(" ALTER ");
-					Convert(StringBuilder, field.PhysicalName, ConvertType.NameToQueryField);
-					StringBuilder.AppendLine(" RESTART WITH 1");
-				}
-			}
-			else
-			{
-				StringBuilder.AppendLine(FormattableString.Invariant($"SELECT {Constants.SQL.LastInsertedIdentityGetter} FROM {Constants.SQL.DummyTableName()}"));
-			}
-		}
-
 		//Same as DB2 provider except it handles Truncate Support
 		protected override void BuildTruncateTableStatement(SqlTruncateTableStatement truncateTable)
 		{
@@ -323,25 +289,16 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				base.BuildTruncateTableStatement(truncateTable);
 		}
 
-		//Same as DB2 provider - adds alias handling
+
+
+		#endregion
+
+		#region iDB2 specific
+
+		
 		protected override void BuildSelectClause(SelectQuery selectQuery)
 		{
-			if (selectQuery.HasSetOperators)
-			{
-				var aliases = selectQuery.Select.Columns.Select(c => c.Alias).ToArray();
-
-				selectQuery.SetOperators.ForEach((u) =>
-				{
-					int colNo = 0;
-					u.SelectQuery.Select.Columns
-					.ForEach(c =>
-					{
-						c.Alias = aliases[colNo];
-						colNo++;
-					});
-				});
-			}
-
+			// Handles a select without a FROM clause by adding the dummy table SYSIBM.SYSDUMMY1. This is required for iDB2.
 			if (selectQuery.From.Tables.Count == 0)
 			{
 				AppendIndent().AppendLine("SELECT");
@@ -350,6 +307,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			}
 			else
 			{
+				//Handle OleDb provider, which fails when spaces and new lines are missing in certain places. 
 				if (Provider.ProviderType.IsOleDb())
 				{
 					AppendIndent();
@@ -368,10 +326,6 @@ namespace LinqToDB.DataProvider.DB2iSeries
 					base.BuildSelectClause(selectQuery);
 			}
 		}
-
-		#endregion
-
-		#region iDB2 specific
 
 		//OleDb provider needs spaces in specific places
 		protected override string Comma => Provider.ProviderType.IsOleDb() ? ", " : base.Comma;
@@ -413,48 +367,33 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			base.BuildUpdateQuery(statement, selectQuery, updateClause);
 		}
 
-		protected override void BuildParameter(SqlParameter parameter)
+		protected override DbDataType? GetParameterCastType(SqlParameter parameter)
 		{
-			//Note: DB2 uses a parameter wrap visitor to set NeedsCast instead of casting in all cases,
-			//however there are many obscure cases in DB2i where this doesn't work, so we are casting in all cases
-
-			//Check if value can be accessed to get the cast from it
-			var paramValue = parameter.GetParameterValue(OptimizationContext.EvaluationContext.ParameterValues);
-			var dbDataType = paramValue.DbDataType;
-				
-			var typeToCast = MappingSchema.GetDbTypeForCast(dbDataType, paramValue.ProviderValue, DB2iSeriesSqlProviderFlags);
-
-			if (typeToCast.DataType != DataType.Undefined)
-			{
-				StringBuilder.Append("CAST(");
-				base.BuildParameter(parameter);
-				StringBuilder.Append(" AS ");
-				BuildDataType(typeToCast, false, parameter.CanBeNullable(NullabilityContext));
-				StringBuilder.Append(')');
-			}
-			else
-			{
-				base.BuildParameter(parameter);
-			}
+			var value = parameter.GetParameterValue(RenderContext.EvaluationContext.ParameterValues);
+			var type = MappingSchema.GetValueBasedCastType(value.DbDataType, value.ProviderValue);
+			return type.DataType == DataType.Undefined ? null : type;
 		}
 
-		public override void BuildSqlValue(SqlValue value)
+		protected override void BuildSqlCastExpression(SqlCastExpression castExpression)
 		{
-			if (value.Value == null)
+			if (Provider.ProviderType.IsOdbc())
 			{
-				var typeToCast = MappingSchema.GetDbTypeForCast(value.ValueType, null, DB2iSeriesSqlProviderFlags);
+				var parameter = castExpression.Expression is SqlParameterCastExpression parameterCast
+					? parameterCast.Parameter
+					: castExpression.Expression as SqlParameter;
 
-				if (typeToCast.DataType != DataType.Undefined)
+				// A cast directly around a marker declares its input type. For a type change,
+				// declare the source type first so Db2 can apply the conversion to the bound value.
+				if (parameter is { IsQueryParameter: true }
+					&& GetParameterCastType(parameter) is { } sourceType
+					&& sourceType.DataType != castExpression.ToType.DataType)
 				{
-					StringBuilder.Append("CAST(NULL AS ");
-					BuildDataType(StringBuilder, typeToCast);
-					//StringBuilder.Append(typeToCast.ToSqlString());
-					StringBuilder.Append(')');
+					BuildTypedExpression(castExpression.ToType, new SqlParameterCastExpression(parameter));
 					return;
 				}
 			}
 
-			base.BuildSqlValue(value);
+			base.BuildSqlCastExpression(castExpression);
 		}
 
 		//Same as BasicBuilder but handles allow NULL as blank
@@ -465,7 +404,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 
 			if (defaulNullable == DefaultNullable.NotNull && !field.CanBeNull)
 				return;
-
+			
 			StringBuilder.Append(field.CanBeNull ? " " : "NOT NULL");
 		}
 
@@ -497,78 +436,37 @@ namespace LinqToDB.DataProvider.DB2iSeries
 
 		protected override void BuildPredicate(ISqlPredicate predicate)
 		{
-			// Transform Exists predicate outside the scope of WHERE clauses
-			// It would be more efficient to perform in ConvertVisitor if there is a way to scope to WHERE only
-			if (predicate is SqlPredicate.Exists existsPredicate
-				&& BuildStep != Step.WhereClause)
-			{
-				var cloneVisitor = new SqlQueryCloneVisitor();
-				var query = (SelectQuery)cloneVisitor.Clone(existsPredicate.SubQuery, static e => e is not SqlCteTable);
-				var replacements = new Dictionary<IQueryElement, IQueryElement>();
-				cloneVisitor.GetReplacements(replacements);
-
-				// Finalized names live outside the AST in linq2db 6.5.1. Keep them when
-				// cloning at build time, after the statement's aliasing pass has completed.
-				foreach (var replacement in replacements)
-				{
-					switch (replacement.Key)
-					{
-						case SqlTableSource source when AliasesContext.GetTableAlias(source) is { } alias:
-							AliasesContext.SetTableAlias((SqlTableSource)replacement.Value, alias);
-							break;
-						case SqlColumn column:
-							AliasesContext.SetColumnAlias((SqlColumn)replacement.Value, AliasesContext.GetColumnAlias(column));
-							break;
-						case SqlFieldBase field:
-							AliasesContext.SetFieldName((SqlExpressionBase)replacement.Value, AliasesContext.GetFieldName(field));
-							break;
-					}
-				}
-
-				query = reduceSelector(query);
-
-				// If there there are Set operator (e.g. UNION etc), reduce the selector of each set member 
-				// and wrap around a subquery with a single row
-				if (query.SetOperators.Count > 0)
-				{
-					for (var i = 0; i < query.SetOperators.Count; i++)
-					{
-						query.SetOperators[i] = new SqlSetOperator(reduceSelector(query.SetOperators[i].SelectQuery), query.SetOperators[i].Operation);
-					}
-
-					// SqlQuery as Table source failes, falling back to raw SQL
-					//var subQuery = query;
-					//query = prepareQuery(new SelectQuery());
-					//query.From.Table(subQuery);
-
-					StringBuilder.Append("(SELECT 1 FROM (");
-					var isNullPredicate = new SqlPredicate.IsNull(query, !existsPredicate.IsNot);
-					BuildExpression(isNullPredicate.Precedence, isNullPredicate.Expr1);
-					StringBuilder.Append(") FETCH FIRST 1 ROWS ONLY) ");
-					StringBuilder.Append(isNullPredicate.IsNot ? " IS NOT NULL" : " IS NULL");
-				}
-				else
-				{
-					// Fetch a single row for IS NULL to work
-					query.Select.Take(1, null);
-					base.BuildPredicate(new SqlPredicate.IsNull(query, !existsPredicate.IsNot));
-				}
-				
-				return;
-			}
+			predicate = OptimizePredicateParameters(predicate);
 
 			base.BuildPredicate(predicate);
+		}
 
-			// Reduces selector to a single column
-			SelectQuery reduceSelector(SelectQuery query)
-			{
-				if (query.Select.Columns.Count == 0)
-					query.Select.Columns.Add(new SqlColumn(query, new SqlExpression(MappingSchema.GetDbDataType(typeof(string)), "'.'")));
-				else if (query.Select.Columns.Count > 1)
-					query.Select.Columns.RemoveRange(1, query.Select.Columns.Count - 1);
+		protected override void BuildInListPredicate(SqlPredicate.InList predicate)
+		{
+			predicate = OptimizeInListPredicateParameters(predicate);
 
-				return query;
-			}
+			base.BuildInListPredicate(predicate);
+		}
+
+		protected override void BuildExprExprPredicate(SqlPredicate.ExprExpr predicate)
+		{
+			predicate = OptimizeExprExprPredicateParameters(predicate);
+
+			base.BuildExprExprPredicate(predicate);
+		}
+
+		protected override void BuildBinaryExpression(SqlBinaryExpression expr)
+		{
+			expr = OptimizeBinaryExpressionParameters(expr);
+
+			base.BuildBinaryExpression(expr);
+		}
+
+		protected override void BuildFunction(SqlFunction function)
+		{
+			function = OptimizeFunctionParameters(function);
+
+			base.BuildFunction(function);
 		}
 
 		protected override void BuildUpdateSet(SelectQuery? selectQuery, SqlUpdateClause updateClause)

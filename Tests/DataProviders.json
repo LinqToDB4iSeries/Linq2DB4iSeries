@@ -217,7 +217,7 @@
 			//"DB2.iSeries.Net.74.GAS"
 		]
 	},
-	"NET80": {
+	"NET100": {
 		"BasedOn": "LocalConnectionStrings",
 		"DefaultConfiguration": "DB2.iSeries.ODBC.74",
 		"Providers": [

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -243,31 +243,24 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			}
 		}
 
+		protected override IDmlService CreateDmlService() 
+			=> new DB2iSeriesDmlService();
+
 		public override ISqlBuilder CreateSqlBuilder(MappingSchema mappingSchema, DataOptions dataOptions)
-		{
-			return CreateDB2iSeriesSqlBuilder(mappingSchema, dataOptions);
-		}
+			=>  CreateDB2iSeriesSqlBuilder(mappingSchema, dataOptions);
 
 		private DB2iSeriesSqlBuilder CreateDB2iSeriesSqlBuilder(MappingSchema mappingSchema, DataOptions dataOptions)
-		{
-			return new DB2iSeriesSqlBuilder(this, mappingSchema, dataOptions, GetSqlOptimizer(dataOptions), SqlProviderFlags, db2iSeriesSqlProviderFlags);
-		}
+			=> new(this, mappingSchema, dataOptions, GetSqlOptimizer(dataOptions), SqlProviderFlags, db2iSeriesSqlProviderFlags);
 
 		public override ISchemaProvider GetSchemaProvider()
-		{
-			return schemaProvider;
-		}
-
+			=>  schemaProvider;
+		
 		public override ISqlOptimizer GetSqlOptimizer(DataOptions dataOptions)
-		{
-			return new DB2iSeriesSqlOptimizer(SqlProviderFlags, db2iSeriesSqlProviderFlags, dataOptions, ProviderType);
-		}
+			=> new DB2iSeriesSqlOptimizer(SqlProviderFlags, db2iSeriesSqlProviderFlags, dataOptions, ProviderType);
 
 		protected override IMemberTranslator CreateMemberTranslator()
-		{
-			return new DB2iSeriesMemberTranslator();
-		}
-
+			=> new DB2iSeriesMemberTranslator();
+		
 		private static MappingSchema GetMappingSchema(string configuration, DB2iSeriesProviderType providerType, bool mapGuidAsString)
 		{
 			var providerSchema = providerType switch
@@ -489,12 +482,6 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			}
 		}
 
-		public bool TryGetProviderConnection(DataConnection dataConnection, out DbConnection? providerConnection)
-		{
-			providerConnection = dataConnection.TryGetDbConnection();
-			return providerConnection != null;
-		}
-
 		// Invoked by GetReaderExpressions to normalize type for ReaderExpression search.
 		protected override string? NormalizeTypeName(string? typeName)
 		{	
@@ -546,19 +533,13 @@ namespace LinqToDB.DataProvider.DB2iSeries
 
 
 		public override BulkCopyRowsCopied BulkCopy<T>(DataOptions options, ITable<T> table, IEnumerable<T> source)
-		{
-			return bulkCopy.BulkCopy(options.BulkCopyOptions.BulkCopyType.GetEffectiveType(), table, options, source);
-		}
+			=> bulkCopy.BulkCopy(options.BulkCopyOptions.BulkCopyType.GetEffectiveType(), table, options, source);
 
 		public override Task<BulkCopyRowsCopied> BulkCopyAsync<T>(DataOptions options, ITable<T> table, IEnumerable<T> source, CancellationToken cancellationToken)
-		{
-			return bulkCopy.BulkCopyAsync(options.BulkCopyOptions.BulkCopyType.GetEffectiveType(), table, options, source, cancellationToken);
-		}
+			=> bulkCopy.BulkCopyAsync(options.BulkCopyOptions.BulkCopyType.GetEffectiveType(), table, options, source, cancellationToken);
 
 		public override Task<BulkCopyRowsCopied> BulkCopyAsync<T>(DataOptions options, ITable<T> table, IAsyncEnumerable<T> source, CancellationToken cancellationToken)
-		{
-			return bulkCopy.BulkCopyAsync(options.BulkCopyOptions.BulkCopyType.GetEffectiveType(), table, options, source, cancellationToken);
-		}
+			=> bulkCopy.BulkCopyAsync(options.BulkCopyOptions.BulkCopyType.GetEffectiveType(), table, options, source, cancellationToken);
 
 		#endregion
 	}

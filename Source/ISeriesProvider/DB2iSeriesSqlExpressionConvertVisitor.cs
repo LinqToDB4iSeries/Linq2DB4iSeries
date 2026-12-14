@@ -1,15 +1,18 @@
-﻿using LinqToDB.Internal.DataProvider.Translation;
+using LinqToDB.Internal.DataProvider.Translation;
 using LinqToDB.Internal.Extensions;
 using LinqToDB.Internal.SqlProvider;
 using LinqToDB.Internal.SqlQuery;
+using LinqToDB.Internal.SqlQuery.Visitors;
 using LinqToDB.SqlQuery;
 using System;
+using System.Diagnostics.CodeAnalysis;
 
 namespace LinqToDB.DataProvider.DB2iSeries
 {
 	public class DB2iSeriesSqlExpressionConvertVisitor : SqlExpressionConvertVisitor
 	{
 		private static readonly string[] DB2LikeCharactersToEscape = ["%", "_"];
+		private bool allowNativeExists;
 
 		public DB2iSeriesSqlExpressionConvertVisitor(bool allowModify) : base(allowModify)
 		{
@@ -72,17 +75,27 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			var longType = Factory.GetDbDataType(typeof(long));
 			var intType = Factory.GetDbDataType(typeof(int));
 
+			// These function calls are introduced during lowering, after the
+			// parameter cast visitor has already visited the interval expression.
+			var start = TypeQueryParameter(element.Start);
+			var end   = TypeQueryParameter(element.End);
+
 			ISqlExpression FieldDifference(string function)
 			{
 				return Factory.Sub(longType,
-					Factory.Cast(Factory.Function(intType, function, element.End), longType, true),
-					Factory.Cast(Factory.Function(intType, function, element.Start), longType, true));
+					Factory.Cast(Factory.Function(intType, function, end), longType, true),
+					Factory.Cast(Factory.Function(intType, function, start), longType, true));
 			}
 
 			return Factory.Add(longType, Factory.Multiply(longType, FieldDifference("Days"), TimeSpan.TicksPerDay),
 				Factory.Add(longType, Factory.Multiply(longType, FieldDifference("Midnight_Seconds"), TimeSpan.TicksPerSecond),
 					Factory.Multiply(longType, FieldDifference("Microsecond"), TimeSpan.TicksPerMillisecond / 1000)));
 		}
+
+		private static ISqlExpression TypeQueryParameter(ISqlExpression expression)
+			=> expression is SqlParameter { IsQueryParameter: true } parameter
+				? QueryHelper.EnsureParameterCast(parameter)
+				: expression;
 
 		/// <summary>
 		/// Whether <c>MOD</c> can take the operand as it is.
@@ -105,115 +118,121 @@ namespace LinqToDB.DataProvider.DB2iSeries
 		public override ISqlExpression ConvertSqlUnaryExpression(SqlUnaryExpression element)
 		{
 			if (element.Operation is SqlUnaryOperation.BitwiseNegation)
-				return new SqlFunction(element.Type, "BITNOT", element.Expr);
+				return new SqlFunction(element.Type, "BITNOT", TypeQueryParameter(element.Expr));
 
 			return base.ConvertSqlUnaryExpression(element);
 		}
 
 		public override IQueryElement ConvertSqlBinaryExpression(SqlBinaryExpression element)
 		{
-			switch (element.Operation)
+			return element.Operation switch
 			{
-				case "%":
-					{
-						var expr1 = !IsIntegerOperand(element.Expr1) ? new SqlFunction(MappingSchema.GetDbDataType(typeof(int)), "Int", element.Expr1) : element.Expr1;
-						return new SqlFunction(element.Type, "Mod", expr1, element.Expr2);
-					}
-				case "&": return new SqlFunction(element.Type, "BitAnd", element.Expr1, element.Expr2);
-				case "|": return new SqlFunction(element.Type, "BitOr", element.Expr1, element.Expr2);
-				case "^": return new SqlFunction(element.Type, "BitXor", element.Expr1, element.Expr2);
-			}
-
-			return base.ConvertSqlBinaryExpression(element);
+				"%" => new SqlFunction(
+					element.Type, 
+					"Mod", 
+					!IsIntegerOperand(element.Expr1) ? new SqlFunction(MappingSchema.GetDbDataType(typeof(int)), "Int", element.Expr1) : element.Expr1, 
+					element.Expr2
+					),
+				"&" => new SqlFunction(element.Type, "BitAnd", element.Expr1, element.Expr2),
+				"|" => new SqlFunction(element.Type, "BitOr", element.Expr1, element.Expr2),
+				"^" => new SqlFunction(element.Type, "BitXor", element.Expr1, element.Expr2),
+				_ => base.ConvertSqlBinaryExpression(element),
+			};
 		}
-
 
 		public override ISqlExpression ConvertSqlFunction(SqlFunction func)
 		{
-			switch (func.Name)
+			return func.Name switch
 			{
-				case "Convert":
-					//Conversion when target type is expressed as SqlDataType
-					if (func.Parameters[0] is SqlDataType sqlType)
-					{
-						var type = sqlType.Type;
-						if (type.SystemType == typeof(string) && func.Parameters[1].SystemType != typeof(string))
-						{
-							return new SqlFunction(func.Type, "RTrim", new SqlFunction(MappingSchema.GetDbDataType(typeof(string)), "Char", func.Parameters[1]));
-						}
-						else if (type.Length > 0)
-						{
-							return new SqlFunction(func.Type, type.DataType.ToString(), func.Parameters[1], new SqlValue(type.Length));
-						}
-						else if (type.Precision > 0 && type.Scale > 0)
-						{
-							return new SqlFunction(func.Type, type.DataType.ToString(), func.Parameters[1], new SqlValue(type.Precision), new SqlValue(type.Scale));
-						}
-						else if (type.Precision > 0)
-						{
-							return new SqlFunction(func.Type, type.DataType.ToString(), func.Parameters[1], new SqlValue(type.Precision));
-						}
-						else
-						{
-							return new SqlFunction(func.Type, type.DataType.ToString(), func.Parameters[1]);
-						}
-					}
-					//Conversion when target type is expressed as pseudofunction e.g. Decimal(10)
-					if (func.Parameters[0] is SqlFunction f)
-					{
-						//Conversion is setup with the datatype as the left operand. Character datatypes are presented as 
-						//functions e.g. VarChar(1000). DB2 has a convert function for almost all datatypes named after the type.
-						//So Linq2db Convert(VarChar(1000),SomeValue) needs to be converted to VarChar(SomeValue)
-						if (f.Name == "Char" || f.Name == "Graphic" || f.Name == "VarChar" || f.Name == "VarGraphic")
-							return new SqlFunction(func.Type, f.Name, func.Parameters[1]);
+				////Transform all casts converted to functions in ConvertConversion
+				//"Millisecond" => Div(new SqlFunction(func.Type, "Microsecond", func.Parameters), 1000),
+				//nameof(DataType.SmallDateTime) or
+				//nameof(DataType.DateTime) or
+				//nameof(DataType.DateTime2) => new SqlFunction(func.Type, Constants.DbTypes.TimeStamp, func.Parameters),
+				//nameof(DataType.UInt16) => new SqlFunction(func.Type, Constants.DbTypes.Integer, func.Parameters),
+				//nameof(DataType.UInt32) => new SqlFunction(func.Type, Constants.DbTypes.BigInt, func.Parameters),
+				//nameof(DataType.UInt64) => new SqlFunction(func.Type, Constants.DbTypes.Decimal, func.Parameters),
+				//nameof(DataType.Byte) or 
+				//nameof(DataType.SByte) or 
+				//nameof(DataType.Int16) => new SqlFunction(func.Type, Constants.DbTypes.SmallInt, func.Parameters),
+				//nameof(DataType.Int32) => new SqlFunction(func.Type, Constants.DbTypes.Integer, func.Parameters),
+				//nameof(DataType.Int64) => new SqlFunction(func.Type, Constants.DbTypes.BigInt, func.Parameters),
+				//nameof(DataType.Double) => new SqlFunction(func.Type, Constants.DbTypes.Float, func.Parameters),
+				//nameof(DataType.Single) => new SqlFunction(func.Type, Constants.DbTypes.Real, func.Parameters),
+				//nameof(DataType.Money) => new SqlFunction(func.Type, Constants.DbTypes.Decimal, func.Parameters[0], new SqlValue(19), new SqlValue(4)),
+				//nameof(DataType.SmallMoney) => new SqlFunction(func.Type, Constants.DbTypes.Decimal, func.Parameters[0], new SqlValue(10), new SqlValue(4)),
+				//nameof(DataType.NChar) or nameof(DataType.NVarChar) when func.Parameters[0].SystemType!.ToUnderlying() == typeof(string) => new SqlFunction(func.Type, Constants.DbTypes.VarGraphic, func.Parameters),
+				//nameof(DataType.NChar) or nameof(DataType.NVarChar) => new SqlFunction(func.Type, Constants.DbTypes.Char, func.Parameters),
+				//nameof(DataType.Text) => new SqlFunction(func.Type, Constants.DbTypes.Clob, func.Parameters),
+				//nameof(DataType.NText) => new SqlFunction(func.Type, Constants.DbTypes.NClob, func.Parameters),
+				////SqlValue parameter check to distinguish between Decimal datatype pseudofunction and actual conversion function
+				//nameof(DataType.Decimal) when func.Parameters.Length == 1 && func.Parameters[0] is not SqlValue 
+				//	=> new SqlFunction(func.Type, Constants.DbTypes.Decimal, func.Parameters[0], new SqlValue(DB2iSeriesDbTypes.DbDecimal.DefaultPrecision!), new SqlValue(DB2iSeriesDbTypes.DbDecimal.DefaultScale!)),
+				PseudoFunctions.LENGTH => new SqlFunction(func.Type, "CHAR_LENGTH", func.Parameters),
+				PseudoFunctions.CONVERT_FORMAT => throw new LinqToDBException("CONVERT_FORMAT is not supported on IBM i."),
+				_ => base.ConvertSqlFunction(func),
+			};
+		}
 
-						if (f.Parameters.Length == 1)
-							return new SqlFunction(func.Type, f.Name, func.Parameters[1], f.Parameters[0]);
+		protected override ISqlExpression ConvertConversion(SqlCastExpression cast)
+		{
+			// If converting a float type to an integer type, floor the float value before converting to avoid an exception on a non-integer value.
+			cast = FloorBeforeConvert(cast);
 
-						return new SqlFunction(func.Type, f.Name, func.Parameters[1], f.Parameters[0], f.Parameters[1]);
-					}
-					//Conversion when target type is expressed as string
-					if (func.Parameters[0] is SqlExpression e)
-						return new SqlFunction(func.Type, e.Expr, func.Parameters[1]);
-					break;
-				//Transform all datatype conversions to datatype functions
-				case "Millisecond":
-					return Div(new SqlFunction(func.Type, "Microsecond", func.Parameters), 1000);
-				case "SmallDateTime":
-				case "DateTime":
-				case "DateTime2":
-					return new SqlFunction(func.Type, "TimeStamp", func.Parameters);
-				case "UInt16":
-					return new SqlFunction(func.Type, "Int", func.Parameters);
-				case "UInt32":
-					return new SqlFunction(func.Type, "BigInt", func.Parameters);
-				case "UInt64":
-					return new SqlFunction(func.Type, "Decimal", func.Parameters);
-				case "Byte":
-				case "SByte":
-				case "Int16":
-					return new SqlFunction(func.Type, "SmallInt", func.Parameters);
-				case "Int32":
-					return new SqlFunction(func.Type, "Int", func.Parameters);
-				case "Int64":
-					return new SqlFunction(func.Type, "BigInt", func.Parameters);
-				case "Double":
-					return new SqlFunction(func.Type, "Float", func.Parameters);
-				case "Single":
-					return new SqlFunction(func.Type, "Real", func.Parameters);
-				case "Money":
-					return new SqlFunction(func.Type, "Decimal", func.Parameters[0], new SqlValue(19), new SqlValue(4));
-				case "SmallMoney":
-					return new SqlFunction(func.Type, "Decimal", func.Parameters[0], new SqlValue(10), new SqlValue(4));
-				case "NChar":
-				case "NVarChar":
-					return new SqlFunction(func.Type, "Graphic", func.Parameters);
-				//SqlValue parameter check to distinguish between Decimal datatype pseudofunction and actual conversion function
-				case "Decimal" when func.Parameters.Length == 1 && func.Parameters[0] is not SqlValue:
-					return new SqlFunction(func.Type, "Decimal", func.Parameters[0], new SqlValue(DB2iSeriesDbTypes.DbDecimal.DefaultPrecision!), new SqlValue(DB2iSeriesDbTypes.DbDecimal.DefaultScale!));
+			var argument = cast.Expression;
+
+			// If the argument is null, the cast must be mandatory to avoid generating an invalid SQL expression.
+			if (argument is SqlValue sqlValue && sqlValue.Value == null)
+				return cast.MakeMandatory();
+
+			var toType = cast.ToType;
+
+			// Sized string casts must retain their target width for padding, encoding changes and LOB promotion.
+			if (cast.IsMandatory && toType.DataType.IsStringType && toType.Length is > 0 and < int.MaxValue)
+				return cast;
+
+			//var argumentType = QueryHelper.GetDbDataType(cast.Expression, MappingSchema);
+
+			// Convert cast to a scalar conversion function call with the target type as the function name when converting to string types or length/precision exist,
+			// if the argument is not a query parameter or it cannot be null, because TYPE_FUNC(Null) is invalid SQL. The cast must be mandatory in that case.
+			//if (argument is not SqlParameter p || !NullabilityContext.CanBeNull(p))
+			//{
+			//	if (toType.SystemType == typeof(string) && argumentType.SystemType != typeof(string))
+			//		return new SqlFunction(toType, "VarChar", argument);
+				
+			//	//if (toType.Length > 0)
+			//	//	return new SqlFunction(cast.Type, toType.DataType.ToString(), argument, new SqlValue(toType.Length));
+
+			//	if (toType.Precision > 0)
+			//		return new SqlFunction(cast.Type, toType.DataType.ToString(), argument, new SqlValue(toType.Precision), new SqlValue(toType.Scale ?? 0));
+			//}
+
+			// If the cast is not mandatory, and the argument is a query parameter, and the target type matches the parameter's type, return the parameter as-is.
+			if (!cast.IsMandatory && QueryHelper.UnwrapNullablity(argument) is SqlParameter param)
+			{
+				if (toType.Equals(param.Type))
+					return param;
+
+				var paramSystemType = param.Type.SystemType.UnwrapNullableType();
+
+				switch (toType.DataType)
+				{
+					case DataType.Int32:
+						if (paramSystemType == typeof(short))
+							return param;
+						break;
+					case DataType.Int64:
+						if (paramSystemType == typeof(short))
+							return param;
+						if (paramSystemType == typeof(int))
+							return param;
+						break;
+
+						//TODO: probably others
+				}
 			}
 
-			return base.ConvertSqlFunction(func);
+			return base.ConvertConversion(cast);
 		}
 
 		public override ISqlExpression ConvertSqlExpression(SqlExpression element)
@@ -221,12 +240,11 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			// Convert window function predicates to CASE WHEN
 			if (element.IsWindowFunction)
 			{
-				var i = 0;
-				foreach (var p in element.Parameters)
+				for(var i = 0; i < element.Parameters.Length; i++)
 				{
-					if (p is SqlSearchCondition searchCondition)
+					if (element.Parameters[i] is SqlSearchCondition searchCondition)
 					{
-						element.Parameters[i++] = WrapBooleanExpression(searchCondition, true, true);
+						element.Parameters[i] = WrapBooleanExpression(searchCondition, true, true);
 					}
 				}
 			}
@@ -245,6 +263,68 @@ namespace LinqToDB.DataProvider.DB2iSeries
 				|| IsOrderDependentWindowFunction(func.FunctionName)
 				|| func.FunctionName is "NTILE";
 
+		public override IQueryElement? Visit(IQueryElement? element)
+		{
+			// Capture wether native EXISTS is allowed, which is only in WHERE and HAVING clauses, and not in predicates or expressions.
+			var previous = allowNativeExists;
+			allowNativeExists = element is SqlWhereClause or SqlHavingClause
+				|| (previous && element is ISqlPredicate or SqlNullabilityExpression);
+			try
+			{
+				return base.Visit(element);
+			}
+			finally
+			{
+				allowNativeExists = previous;
+			}
+		}
+
+		// A shared EXISTS condition can be rendered in WHERE and also in a restricted slot.
+		// Keep its conversion local to the occurrence without changing how other predicates are optimized.
+		private static bool HasContextDependentPredicate(IQueryElement element)
+			=> element switch
+			{
+				SqlPredicate.Exists => true,
+				SqlPredicate.Not not => HasContextDependentPredicate(not.Predicate),
+				SqlSearchCondition condition => condition.Predicates.Exists(HasContextDependentPredicate),
+				_ => false,
+			};
+
+		public override VisitMode GetVisitMode(IQueryElement element)
+		{
+			var mode = base.GetVisitMode(element);
+
+			// Change to transform mode for a predicate that is context-dependent, so it can be replaced with a different predicate in the restricted slot.
+			return mode == VisitMode.Modify && HasContextDependentPredicate(element)
+				? VisitMode.Transform
+				: mode;
+		}
+
+		protected override bool IsReplaceable(IQueryElement element)
+			=> !HasContextDependentPredicate(element) && base.IsReplaceable(element);
+
+		public override IQueryElement NotifyReplaced(IQueryElement newElement, IQueryElement oldElement)
+			=> HasContextDependentPredicate(oldElement) ? newElement : base.NotifyReplaced(newElement, oldElement);
+
+		protected override IQueryElement VisitExistsPredicate(SqlPredicate.Exists predicate)
+		{
+			var converted = base.VisitExistsPredicate(predicate);
+
+			// If the predicate is in a context that allows native EXISTS or has been transformed to a different predicate, return it.
+			// Otherwise, wrap it in a SELECT that returns NULL for no match and 1 for a match, so it can be used in a context that requires an expression.
+			if (allowNativeExists || converted is not SqlPredicate.Exists exists)
+				return converted;
+
+			// A zero limit makes EXISTS false on any version and avoids FETCH FIRST 0, which IBM i 7.1 rejects.
+			if (exists.SubQuery is { HasSetOperators: false, Select.TakeValue: SqlValue { Value: 0 } })
+				return SqlPredicate.MakeBool(exists.IsNot);
+
+			// A scalar SELECT over the dummy table returns 1 for a match and NULL for no match.
+			var wrapper = new SelectQuery();
+			wrapper.Select.AddColumn(new SqlValue(1));
+			wrapper.Where.SearchCondition.AddExists(exists.SubQuery);
+			return new SqlPredicate.IsNull(wrapper, !exists.IsNot);
+		}
 	}
 }
 

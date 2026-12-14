@@ -1,4 +1,5 @@
-﻿using System;
+﻿using LinqToDB.Internal.Common;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -56,6 +57,9 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			public bool HasLength => DefaultLength.HasValue;
 			public bool HasPrecision => DefaultPrecision.HasValue;
 			public bool HasScale => DefaultPrecision.HasValue && DefaultScale.HasValue;
+
+			public static implicit operator string(DbTypeInfo dbTypeInfo) => dbTypeInfo.Name;
+			public static implicit operator DataType(DbTypeInfo dbTypeInfo) => dbTypeInfo.DataType;
 		}
 
 		private const int MAX_CHAR_LENGTH = 32740;
@@ -157,6 +161,10 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			{ DataType.Guid, DbTypeInfos[Constants.DbTypes.Char16ForBitData] },
 		};
 
+		internal static bool IsPlainInteger(DbDataType type, bool allowNullable = false)
+			=> (type.SystemType == typeof(int) || allowNullable && type.SystemType == typeof(int?))
+				&& type.DataType == DataType.Int32 && string.IsNullOrEmpty(type.DbType);
+
 		public static DbDataType SanitizeDbDataType(DbDataType dbDataType, bool mapGuidAsString, bool supportsNCharTypes)
 		{
 			if (string.IsNullOrEmpty(dbDataType.DbType))
@@ -229,7 +237,7 @@ namespace LinqToDB.DataProvider.DB2iSeries
 			return dbDataType;
 		}
 
-		public static DbDataType UpCastDbDataTypeToFit(DbDataType dbDataType, object? value)
+		public static DbDataType GetValueBasedCastType(DbDataType dbDataType, object? value)
 		{
 			var originalDbDataDatype = dbDataType;
 			
@@ -245,25 +253,22 @@ namespace LinqToDB.DataProvider.DB2iSeries
 						dbDataType = dbDataType.WithLength(str.Length);
 						break;
 					case decimal d:
-
-						if (dbDataType.Precision == null)
+						var (precision, scale) = DecimalHelper.GetFacets(d);
+						
+						if (precision == 0)
 						{
-							var precision = PrecisionHelper.GetPrecision(d);
-							var scale = PrecisionHelper.GetScale(d);
-							if (precision == 0)
-							{
-								precision = 1;
-								scale = 0;
-							}
-							else if (scale > precision) 
-								scale = precision;
-
-							if (precision > 0)
-							{
-								dbDataType = dbDataType.WithPrecision(precision);
-								dbDataType = dbDataType.WithScale(scale);
-							}
+							precision = 1;
+							scale = 0;
 						}
+						else if (scale > precision) 
+							scale = precision;
+
+						if (precision > 0)
+						{
+							dbDataType = dbDataType.WithPrecision(precision);
+							dbDataType = dbDataType.WithScale(scale);
+						}
+						
 						break;
 				}
 			}

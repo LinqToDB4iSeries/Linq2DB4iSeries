@@ -83,7 +83,7 @@ namespace Tests.DataProvider
 		}
 
 		[Table(Name = "ALLTYPES2")]
-		public class ALLTYPE2
+		public class ALLTYPE_AccessClient_BulkInsert
 		{
 			[PrimaryKey, Identity]
 			public int ID { get; set; } // INTEGER

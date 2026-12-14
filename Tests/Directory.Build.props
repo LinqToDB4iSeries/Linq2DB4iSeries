@@ -2,7 +2,7 @@
 	<Import Project="$(MSBuildThisFileDirectory)\..\Directory.Build.props" />
 
 	<PropertyGroup>
-		<TargetFrameworks>net8.0;net462</TargetFrameworks>
+		<TargetFrameworks>net10.0;net462</TargetFrameworks>
 		<Configurations>Debug;Release;</Configurations>
 		<DefineConstants>$(DefineConstants)</DefineConstants>
 		<DefineConstants Condition="$(X86) != ''">$(DefineConstants);X86</DefineConstants>
@@ -56,4 +56,7 @@
 		</Reference>
 	</ItemGroup>
 
+	<ItemGroup Label="Pin transitive vulnerable packages">
+		<PackageReference Include="System.Security.Cryptography.Pkcs" />
+	</ItemGroup>
 </Project>
